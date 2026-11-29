@@ -63,9 +63,13 @@ export function requestId(request: Request): string {
   return request.headers.get("x-request-id") ?? crypto.randomUUID();
 }
 
-export async function readJson<T>(request: Request, schema: ZodType<T>): Promise<T> {
+export async function readJson<T>(
+  request: Request,
+  schema: ZodType<T>,
+  maxLength = 65_536,
+): Promise<T> {
   const text = await request.text();
-  if (text.length > 65_536) throw new AppError(413, "invalid_body", SAFE_TEXT.invalid_body);
+  if (text.length > maxLength) throw new AppError(413, "invalid_body", SAFE_TEXT.invalid_body);
   let body: unknown = {};
   if (text.length > 0) {
     try {

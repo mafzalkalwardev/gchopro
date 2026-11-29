@@ -1,13 +1,10 @@
 "use client";
 
+import { csrf } from "@/lib/csrf";
+
 import { FormEvent, useState } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
 import { useLocale } from "@/lib/locale";
-
-function csrfToken(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row === undefined ? "" : decodeURIComponent(row.slice("__Host-gcho_csrf=".length));
-}
 
 export default function PasswordPage() {
   const locale = useLocale();
@@ -18,7 +15,7 @@ export default function PasswordPage() {
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/admin/auth/password", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken() },
+      headers: { "content-type": "application/json", "x-csrf-token": csrf() },
       body: JSON.stringify({ currentPassword: form.get("current"), newPassword: form.get("next") }),
     });
     if (!response.ok) {
@@ -62,7 +59,7 @@ export default function PasswordPage() {
           <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
             Change password
           </button>
-          {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+          {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
         </form>
       </section>
     </main>

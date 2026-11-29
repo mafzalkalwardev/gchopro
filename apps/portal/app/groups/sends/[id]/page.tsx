@@ -20,7 +20,7 @@ export default async function GroupSendPage({ params }: { params: Promise<{ id: 
   );
   return (
     <main className="min-h-screen bg-paper px-6 py-10 text-ink">
-      <PortalNav unread={unread} username={session.username} userId={session.userId} />
+      <PortalNav unread={unread} username={session.username} />
       {pending ? <meta httpEquiv="refresh" content="2" /> : null}
       <SessionWatch />
 

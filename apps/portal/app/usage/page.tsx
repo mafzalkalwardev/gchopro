@@ -19,7 +19,7 @@ export default async function UsagePage() {
   const report = await analyticsSeries({ userId: session.userId, granularity: "day" });
   return (
     <main className="min-h-screen bg-paper px-6 py-10 text-ink">
-      <PortalNav unread={unread} username={session.username} userId={session.userId} />
+      <PortalNav unread={unread} username={session.username} />
 
       <p className="font-body text-sm">
         <a href="/settings">Settings</a>

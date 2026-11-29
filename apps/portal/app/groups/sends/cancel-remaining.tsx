@@ -1,9 +1,6 @@
 "use client";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { csrf } from "@/lib/csrf";
 
 export function CancelRemaining({ id }: { id: string }) {
   return (

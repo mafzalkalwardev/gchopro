@@ -1,11 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState } from "react";
 
 export function DeviceActions({ id, paused }: { id: string; paused: boolean }) {
   const [message, setMessage] = useState("");

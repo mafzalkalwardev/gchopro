@@ -74,7 +74,22 @@ docker compose -f infra/docker-compose.prod.yml --env-file "$GCHOPRO_ENV_FILE" r
 
 Staging seed does not create demo users. Demo users exist only when `APP_ENV=development`. Change `APP_ENV` to `production` and recreate the app containers before the DNS names are used. Sign in, enroll the authenticator, and change the seed password. Then remove `SEED_ADMIN_PASSWORD` from the env file.
 
-Caddy obtains certificates automatically. A public SSL Labs scan is an operator step after the names resolve. This repo does not record a grade.
+The live host terminates TLS in Nginx, not the compose Caddy service. Certificates come from Certbot. The app sends the HSTS header. Nginx does not add another one. SSL Labs graded `https://gchopro.induswebagency.com` A+ on 2026-11-29 (engine 2.4.3, no warnings). That grade is not a claim about the admin host, which refuses every address outside the allowlist.
+
+## Staging
+
+Staging is a second compose project on the same host. It uses the production image `gchopro-portal`, its own database, and its own env file `/etc/gchopro/staging.env` (`APP_ENV=staging`). Nginx proxies:
+
+- `gchopro-staging.89.168.127.135.sslip.io` to `127.0.0.1:3140`
+- `gchopro-staging-admin.89.168.127.135.sslip.io` to `127.0.0.1:3141`
+
+The site file is `infra/nginx/gchopro-staging.conf`. The admin name is limited to the operator address on port 443. Backups stay off. The paired phone keeps using the production gateway.
+
+```text
+export GCHOPRO_ENV_FILE=/etc/gchopro/staging.env
+docker compose -p gchopro-staging -f infra/docker-compose.staging.yml --env-file "$GCHOPRO_ENV_FILE" up -d
+docker compose -p gchopro-staging -f infra/docker-compose.staging.yml --env-file "$GCHOPRO_ENV_FILE" run --rm migrate pnpm --filter @gchopro/db exec tsx src/seed.ts
+```
 
 `GET /healthz` on the portal and admin hosts returns `ok` with no session. The admin check exists so the container can probe itself.
 

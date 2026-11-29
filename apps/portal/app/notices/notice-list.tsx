@@ -1,17 +1,16 @@
 "use client";
 
 import { useState } from "react";
-
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { screenCopy } from "@gchopro/core/i18n";
+import { csrf } from "@/lib/csrf";
+import { useLocale } from "@/lib/locale";
 
 export function NoticeList({
   notices,
 }: {
   notices: { id: string; title: string; body: string; read: boolean }[];
 }) {
+  const locale = useLocale();
   const [rows, setRows] = useState(notices);
 
   async function mark(id: string) {
@@ -30,7 +29,10 @@ export function NoticeList({
           <h2 className="font-display text-2xl">
             {notice.title}
             {notice.read ? null : (
-              <span className="ml-2 inline-block h-2 w-2 bg-signal" aria-label="unread" />
+              <>
+                <span className="sr-only">{screenCopy(locale, "unread")}</span>
+                <span className="ml-2 inline-block h-2 w-2 bg-signal" aria-hidden="true" />
+              </>
             )}
           </h2>
           <p className="mt-2 font-body">{notice.body}</p>
@@ -40,7 +42,7 @@ export function NoticeList({
               type="button"
               onClick={() => void mark(notice.id)}
             >
-              Mark read
+              {screenCopy(locale, "mark_read")}
             </button>
           )}
         </li>

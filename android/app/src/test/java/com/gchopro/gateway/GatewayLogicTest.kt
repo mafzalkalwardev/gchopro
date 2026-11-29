@@ -18,6 +18,14 @@ class GatewayLogicTest {
     }
 
     @Test
+    fun mmsPduStartsWithSendRequest() {
+        val pdu = MmsPdu.sendRequest("+15551212", "Hi", byteArrayOf(1, 2, 3), 1_700_000_000L)
+        assertEquals(0x8C.toByte(), pdu[0])
+        assertEquals(0x80.toByte(), pdu[1])
+        org.junit.Assert.assertTrue(pdu.size > 32)
+    }
+
+    @Test
     fun segmentBoundaries() {
         assertEquals(128, gsmBasicSize())
         assertEquals(1, countSegments("a".repeat(160)).segments)

@@ -1,10 +1,17 @@
 import { AppError, SAFE_TEXT, parseContactCsv, type ContactBody } from "@gchopro/core";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { getDb } from "./client.js";
 import { indexPhone, normalizePhone, openSeal, readRegion, seal } from "./device-shared.js";
 import { requireReady } from "./login.js";
-import { contactGroupMembers, contactGroups, contacts, optOuts } from "./schema.js";
+import {
+  contactGroupMembers,
+  contactGroups,
+  contacts,
+  conversations,
+  groupSends,
+  optOuts,
+} from "./schema.js";
 
 function reject(status: number, code: "not_found" | "conflict" | "invalid_body"): never {
   const message =
@@ -31,6 +38,13 @@ async function ownContact(userId: string, id: string) {
   const row = rows[0];
   if (row === undefined) reject(404, "not_found");
   return row;
+}
+
+async function linkConversation(userId: string, contactId: string, hash: string) {
+  await getDb()
+    .update(conversations)
+    .set({ contactId })
+    .where(and(eq(conversations.userId, userId), eq(conversations.peerNumberHash, hash)));
 }
 
 function viewContact(row: typeof contacts.$inferSelect) {
@@ -74,6 +88,7 @@ export async function createContact(token: string | undefined, input: ContactBod
     if (isUnique(error)) reject(409, "conflict");
     throw error;
   }
+  await linkConversation(session.userId, id, indexPhone(number));
   return viewContact(await ownContact(session.userId, id));
 }
 
@@ -98,12 +113,17 @@ export async function patchContact(token: string | undefined, id: string, input:
     if (isUnique(error)) reject(409, "conflict");
     throw error;
   }
+  await linkConversation(session.userId, id, indexPhone(number));
   return viewContact(await ownContact(session.userId, id));
 }
 
 export async function deleteContact(token: string | undefined, id: string) {
   const session = await requireReady(token, "portal");
   await ownContact(session.userId, id);
+  await getDb()
+    .update(conversations)
+    .set({ contactId: null })
+    .where(eq(conversations.contactId, id));
   await getDb().delete(contactGroupMembers).where(eq(contactGroupMembers.contactId, id));
   await getDb()
     .delete(contacts)
@@ -184,6 +204,48 @@ export async function listContactGroups(token: string | undefined) {
     groups.push({ id: row.id, name: row.name, contactIds: members.map((member) => member.id) });
   }
   return { groups };
+}
+
+export async function listGroupChat(token: string | undefined, groupId: string) {
+  const session = await requireReady(token, "portal");
+  const rows = await getDb()
+    .select()
+    .from(contactGroups)
+    .where(and(eq(contactGroups.id, groupId), eq(contactGroups.userId, session.userId)))
+    .limit(1);
+  const group = rows[0];
+  if (group === undefined) reject(404, "not_found");
+  const memberRows = await getDb()
+    .select({
+      id: contacts.id,
+      nameEnc: contacts.nameEnc,
+      numberEnc: contacts.numberEnc,
+    })
+    .from(contactGroupMembers)
+    .innerJoin(contacts, eq(contacts.id, contactGroupMembers.contactId))
+    .where(eq(contactGroupMembers.groupId, groupId));
+  const members = memberRows.map((member) => ({
+    name: openSeal(`contacts.name_enc.${member.id}`, member.nameEnc) ?? "",
+    number: openSeal(`contacts.number_enc.${member.id}`, member.numberEnc) ?? "",
+  }));
+  const sends = await getDb()
+    .select()
+    .from(groupSends)
+    .where(and(eq(groupSends.userId, session.userId), eq(groupSends.name, group.name)))
+    .orderBy(desc(groupSends.createdAt));
+  return {
+    id: group.id,
+    name: group.name,
+    members,
+    messages: sends.map((send) => ({
+      id: send.id,
+      body: openSeal(`group_sends.body_template_enc.${send.id}`, send.bodyTemplateEnc) ?? "",
+      at: send.createdAt.toISOString(),
+      recipientCount: send.recipientCount,
+      blockedCount: send.blockedCount,
+      status: send.status,
+    })),
+  };
 }
 
 export async function saveContactGroup(

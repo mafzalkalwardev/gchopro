@@ -16,9 +16,9 @@ GChoPro is a secure web platform for sending and receiving SMS through physical 
 1. **Admin panel** (`apps/admin`). The administrator:
    - pairs gateway phones
    - sees every SIM and its health
-   - creates user accounts and binds **one SIM to each user**
+   - creates user accounts and binds **up to four SIMs to each user**, in send order
    - manages passwords, subscriptions, sending policies, translation settings, opt-outs, alerts, analytics and audit logs
-2. **User portal** (`apps/portal`). Users sign in with credentials the admin issued, then send and receive SMS from their assigned SIM only. This includes one-to-one and group sends, with optional Chinese↔English translation. The portal also hosts the **device API** that gateway phones call. A dedicated hostname exposes only the `/api/devices/*` paths.
+2. **User portal** (`apps/portal`). Users sign in with credentials the admin issued, then send and receive SMS on their assigned numbers. New messages use the first number until its daily cap, then the next number in order. This includes one-to-one and group sends, with optional Chinese↔English translation. The portal also hosts the **device API** that gateway phones call. A dedicated hostname exposes only the `/api/devices/*` paths.
 3. **Worker** (`apps/worker`). This background service runs the paced per-SIM send queues (BullMQ), health evaluation, subscription expiry, alerts, analytics roll-ups, retention purges and backups orchestration.
 4. **GChoPro Android gateway app** (`android/`). This is a fork and extension of the existing sim-desk gateway (`dev.simdesk.gateway`), upgraded to multi-SIM, hardened, and moved to protocol v2.
 
@@ -37,10 +37,10 @@ GChoPro keeps that protocol shape (§9) and extends it.
 
 ### 2.1 Goals
 
-- Multi-device, multi-SIM gateway with **one SIM = one user**, plus capacity tracking (users created vs free SIMs).
+- Multi-device, multi-SIM gateway. Each SIM belongs to one user, and a user can hold up to four SIMs in send order, plus capacity tracking (users created vs free SIMs).
 - Admin-issued user accounts. The admin can reset any password at any time, which **instantly revokes every session** of that user.
 - Subscriptions by day, week, month or year. They can be paused or disabled at any time, and access is blocked on expiry.
-- A paced per-SIM send queue with an admin-configurable gap and jitter, per-user per-minute, per-hour and per-day caps, send windows, segment-aware counting, a global kill switch, and bounded retries on the same SIM only.
+- A paced per-SIM send queue with an admin-configurable gap and jitter, per-user per-minute and per-hour caps, a daily cap on each assigned number, send windows, segment-aware counting, a global kill switch, and bounded retries on the same SIM only.
 - SIM health monitoring: failure codes and SIM or service state are mapped to health states. A suspected suspension auto-pauses the SIM and alerts the admin. Recovery is manual, with a re-test.
 - Chinese↔English translation, set per user. Both the original and the translated text are stored.
 - Per-user and per-SIM analytics: sent, received, delivered, failed, delivery ratio, delivery time.
@@ -75,7 +75,7 @@ GChoPro keeps that protocol shape (§9) and extends it.
 | SIM | One active subscription on a device, identified on the phone by `subscriptionId` and `simSlotIndex`. Stored in table `sims`. |
 | subscriptionId (subId) | Android's integer ID for an active SIM subscription (`SubscriptionInfo.getSubscriptionId()`). It can change if a SIM is re-inserted. |
 | Slot | The physical or eSIM slot index (`SubscriptionInfo.getSimSlotIndex()`). |
-| User | A portal account bound to exactly one SIM. |
+| User | A portal account bound to one to four SIMs in send order. |
 | Admin | An administrator account using the admin panel. |
 | Subscription | A user's paid access period (day, week, month or year). Not to be confused with the Android SIM subscription. |
 | Policy | A `rate_limit_policies` row: gap, jitter, caps, send window. |
@@ -894,7 +894,7 @@ For each row, the server:
 | POST | `/api/admin/users/:id/reset-password` | `{ newPassword? }` | `{ data: { initialPassword?: string } }`. **Revokes all sessions (§11)** and sets `must_change_password=true`. |
 | POST | `/api/admin/users/:id/disable` | `{ reason }` | `{ data: UserDTO }`. Revokes all sessions and holds queued messages as `blocked/user_disabled`. |
 | POST | `/api/admin/users/:id/enable` | none | `{ data: UserDTO }` |
-| POST | `/api/admin/users/:id/assign-sim` | `{ simId \| null }` | `{ data: UserDTO }`. The SIM must be unassigned and not retired. Reassigning revokes sessions (`sim_unassigned`) and cancels queued messages on the old SIM. |
+| POST | `/api/admin/users/:id/assign-sim` | `{ simId \| null }` or `{ lines: [{ simId, dailyCap }] }` (at most four) | `{ data: UserDTO }`. Each SIM must be unassigned and not retired. `users.sim_id` stays the first number. New sends use the first number until its `dailyCap` for that day, then the next. An off number is skipped. A paused or suspected-suspended number stops the chain. Changing the first number revokes sessions (`sim_unassigned`). Removing a number cancels queued messages on that number only. Messages stay on the number they were queued on. |
 | POST | `/api/admin/users/:id/revoke-sessions` | none | 204 |
 | GET | `/api/admin/users/:id/support-view/conversations` | (only if `settings.portal.allow_admin_support_view`) | read-only. **Each call is audit-logged** (`support_view.read`). |
 
@@ -1646,17 +1646,17 @@ gchopro/
 
 - [ ] The admin generates a pairing code. The simulated device registers with protocol v2. A protocol v1 register gets 426.
 - [ ] A SIM report with 2 SIMs creates 2 `sims` rows. Re-reporting with a changed `subscriptionId` but the same slot, carrier and number reconciles to the same row.
-- [ ] Removing a SIM from the report marks it `inactive` and shows "line unavailable" to its user.
-- [ ] The capacity page shows slots, active, assigned and free correctly. User creation only offers free active SIMs.
-- [ ] Inbound messages with `subscriptionId` are routed to the user who owns that SIM. Unknown subscriptions go to the unroutable list and raise an alert.
-- [ ] Inbox dedupe is per `(device_id, provider_id)`. Two devices with the same `_ID` do not collide.
-- [ ] Token rotation works, with a 10-minute grace period for the old token. A retired device gets 401 `device_revoked`.
+- [x] Removing a SIM from the report marks it `inactive` and shows "line unavailable" to its user.
+- [x] The capacity page shows slots, active, assigned and free correctly. User creation only offers free active SIMs.
+- [x] Inbound messages with `subscriptionId` are routed to the user who owns that SIM. Unknown subscriptions go to the unroutable list and raise an alert.
+- [x] Inbox dedupe is per `(device_id, provider_id)`. Two devices with the same `_ID` do not collide.
+- [x] Token rotation works, with a 10-minute grace period for the old token. A retired device gets 401 `device_revoked`.
 
 **Users, sessions, subscriptions**
 
 - [ ] The admin creates a user with a generated password, shown once. The first login forces a password change and AUP acceptance.
-- [ ] An admin password reset revokes all of the user's sessions. An open portal tab redirects to login within 5 s, the old cookie returns 401, and the old password fails.
-- [ ] Disabling a user or subscription, an expiry, or unassigning a SIM each revoke sessions with the correct reason message.
+- [x] An admin password reset revokes all of the user's sessions. An open portal tab redirects to login within 5 s, the old cookie returns 401, and the old password fails.
+- [x] Disabling a user or subscription, an expiry, or unassigning a SIM each revoke sessions with the correct reason message.
 - [ ] Subscriptions by day, week, month and year compute `ends_at` correctly in the user's timezone. Pause and resume preserve the remaining time. Extend works from active and expired.
 - [ ] The expiry reminder appears 3 days before (once). Expired users with `read_only` can log in but cannot send.
 - [ ] Payments can be recorded and voided, and both are audit-logged.
@@ -1664,11 +1664,11 @@ gchopro/
 **Messaging and pacing**
 
 - [ ] A one-to-one send creates the conversation and message, the paced dispatch, the device report, and status updates live in the thread.
-- [ ] A group send of N recipients creates N messages on the same SIM queue. Opted-out recipients are reported as blocked, and the cap on recipients is enforced.
+- [x] A group send of N recipients creates N messages on the same SIM queue. Opted-out recipients are reported as blocked, and the cap on recipients is enforced.
 - [ ] Consecutive dispatches on one SIM are separated by `base ± jitter` (never below the floor). Two SIMs dispatch independently.
-- [ ] Per-minute, per-hour and per-day caps and segments per day hold messages (or reject, per policy). Usage gauges reflect the counters.
+- [x] Per-minute, per-hour and per-day caps and segments per day hold messages (or reject, per policy). Usage gauges reflect the counters.
 - [ ] Messages queued outside the send window are held until it opens.
-- [ ] The kill switch (global, device, SIM) stops new dispatches within 2 s, and resuming continues in order.
+- [x] The kill switch (global, device, SIM) stops new dispatches within 2 s, and resuming continues in order.
 - [ ] Transient failures retry at most twice on the **same SIM**. Suspension-signal and permanent failures never retry. No code path moves messages between SIMs.
 - [ ] The segment counter matches the reference vectors for GSM-7, extension characters, UCS-2 and emoji.
 - [ ] A scheduled send dispatches at or after the scheduled time, subject to every gate.
@@ -1686,7 +1686,7 @@ gchopro/
 - [ ] With zh→en enabled, a Chinese outbound message is sent in English (wire), stores the original, and the thread shows both through the toggle.
 - [ ] An English inbound message is shown in Chinese, with the original available.
 - [ ] A provider failure holds the outbound message, and after the timeout the user can send it untranslated explicitly.
-- [ ] The provider can be switched in Settings (DeepL, Google, LibreTranslate, none), with a test button.
+- [x] The provider can be switched in Settings (DeepL, Google, LibreTranslate, none), with a test button.
 
 **Analytics**
 
@@ -1695,18 +1695,18 @@ gchopro/
 
 **Security**
 
-- [ ] Admin access requires the allowlisted IP (others get 404), the correct host, and TOTP. Sudo mode is enforced for sensitive actions.
+- [x] Admin access requires the allowlisted IP (others get 404), the correct host, and TOTP. Sudo mode is enforced for sensitive actions.
 - [ ] Passwords are stored as argon2id. Lockout applies after 5 failures.
-- [ ] CSRF is rejected without the header or with a cross-origin `Origin`. The CSP header is present with a nonce, and no inline script runs.
-- [ ] Encrypted columns contain no plaintext (an integration test reads the raw DB). The blind index lookup works.
-- [ ] The audit log records every admin mutation, redaction is applied, and chain verification passes (and fails after tampering).
+- [x] CSRF is rejected without the header or with a cross-origin `Origin`. The CSP header is present with a nonce, and no inline script runs.
+- [x] Encrypted columns contain no plaintext (an integration test reads the raw DB). The blind index lookup works.
+- [x] The audit log records every admin mutation, redaction is applied, and chain verification passes (and fails after tampering).
 - [ ] gitleaks is clean. `.env.example` has no values. Production containers run as non-root, and Postgres and Redis are not exposed.
 
 **Compliance**
 
 - [ ] STOP, 退订 and the other keywords create an opt-out, cancel pending messages to that number, optionally send one confirmation, and block future sends. START or 订阅 reverses keyword opt-outs.
-- [ ] Contacts require a consent source. CSV import rejects rows without one and flags opted-out numbers.
-- [ ] The signature is appended when enabled and counted in segments.
+- [x] Contacts require a consent source. CSV import rejects rows without one and flags opted-out numbers.
+- [x] The signature is appended when enabled and counted in segments.
 
 ## 23. Environment variables and seed data
 

@@ -31,6 +31,9 @@ class DeskClient(
     fun inbox(rows: JSONArray): GatewayResponse =
         post("/api/devices/$deviceId/inbox", JSONObject().put("messages", rows))
 
+    fun callResult(id: String, status: String): GatewayResponse =
+        post("/api/devices/$deviceId/calls", JSONObject().put("id", id).put("status", status))
+
     fun rotate(): GatewayResponse = post("/api/devices/$deviceId/token/rotate", JSONObject())
 
     private fun get(path: String): GatewayResponse = exchange(path, "GET", null)
@@ -40,8 +43,8 @@ class DeskClient(
     private fun exchange(path: String, method: String, body: JSONObject?): GatewayResponse {
         val connection = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
         connection.requestMethod = method
-        connection.connectTimeout = 8000
-        connection.readTimeout = 8000
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 25_000
         connection.setRequestProperty("Authorization", "Bearer $token")
         connection.setRequestProperty("X-Gateway-Protocol", "2")
         connection.setRequestProperty("Accept", "application/json")

@@ -1,15 +1,12 @@
 "use client";
 
+import { csrf } from "@/lib/csrf";
+
 import { FormEvent, useState } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
 import { useLocale } from "@/lib/locale";
 
-function csrfToken(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row === undefined ? "" : decodeURIComponent(row.slice("__Host-gcho_csrf=".length));
-}
-
-export default function PasswordForm({ notice }: { notice: string }) {
+export default function PasswordForm({ title, notice }: { title: string; notice: string }) {
   const locale = useLocale();
   const [message, setMessage] = useState("");
 
@@ -18,12 +15,12 @@ export default function PasswordForm({ notice }: { notice: string }) {
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/portal/auth/password", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken() },
+      headers: { "content-type": "application/json", "x-csrf-token": csrf() },
       body: JSON.stringify({ currentPassword: form.get("current"), newPassword: form.get("next") }),
     });
     if (!response.ok) {
       const body = (await response.json()) as { message?: string };
-      setMessage(body.message ?? "The password was not changed.");
+      setMessage(body.message ?? screenCopy(locale, "action_failed"));
       return;
     }
     window.location.assign("/");
@@ -32,7 +29,7 @@ export default function PasswordForm({ notice }: { notice: string }) {
   return (
     <main className="gate bg-paper text-ink">
       <section className="w-full max-w-sm border border-ink/15 px-5 py-8 sm:px-8">
-        <h1 className="font-display text-3xl">{screenCopy(locale, "portal_password")}</h1>
+        <h1 className="font-display text-3xl">{title}</h1>
         {notice.length > 0 ? <p className="mt-4 font-body text-sm">{notice}</p> : null}
         <form
           className="mt-6 grid gap-3"
@@ -41,7 +38,7 @@ export default function PasswordForm({ notice }: { notice: string }) {
           onSubmit={onSubmit}
         >
           <label className="grid gap-1 font-body text-sm">
-            Current password
+            {screenCopy(locale, "current_password")}
             <input
               className="w-full border border-ink bg-paper px-3"
               name="current"
@@ -51,7 +48,7 @@ export default function PasswordForm({ notice }: { notice: string }) {
             />
           </label>
           <label className="grid gap-1 font-body text-sm">
-            New password
+            {screenCopy(locale, "new_password")}
             <input
               className="w-full border border-ink bg-paper px-3"
               name="next"
@@ -61,9 +58,9 @@ export default function PasswordForm({ notice }: { notice: string }) {
             />
           </label>
           <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
-            Change password
+            {screenCopy(locale, "change_password")}
           </button>
-          {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+          {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
         </form>
       </section>
     </main>

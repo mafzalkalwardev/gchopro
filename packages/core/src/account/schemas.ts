@@ -64,9 +64,21 @@ export const disableUser = z.object({
   reason: z.string().trim().min(1).max(200),
 });
 
-export const assignSim = z.object({
-  simId: z.string().uuid().nullable(),
-});
+export const assignSim = z.union([
+  z.object({
+    simId: z.string().uuid().nullable(),
+  }),
+  z.object({
+    lines: z
+      .array(
+        z.object({
+          simId: z.string().uuid(),
+          dailyCap: z.number().int().min(1).max(100_000),
+        }),
+      )
+      .max(4),
+  }),
+]);
 
 export const extendSubscriptionBody = z.union([
   z.object({

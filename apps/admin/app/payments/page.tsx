@@ -12,7 +12,7 @@ export default async function PaymentsPage() {
     <main className="min-h-screen bg-paper text-ink">
       <BenchNav username={session.username} />
       <section className="px-6 py-8">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <h1 className="font-display text-4xl">{await screenText("payments")}</h1>
           <a
             className="border border-ink px-3 py-2 font-body text-sm"
@@ -21,7 +21,7 @@ export default async function PaymentsPage() {
             Export CSV
           </a>
         </div>
-        <table className="mt-6 w-full border-collapse font-body text-sm">
+        <table className="stack mt-6 w-full border-collapse font-body text-sm">
           <thead>
             <tr className="border-b border-ink/20 text-left font-mono text-xs uppercase">
               <th className="py-2">User</th>
@@ -34,15 +34,17 @@ export default async function PaymentsPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-b border-ink/10 align-top">
-                <td className="py-3">
+                <td className="py-3" data-label="User">
                   <a href={`/users/${row.userId}`}>{row.userId}</a>
                 </td>
-                <td>
+                <td data-label="Amount">
                   {row.amountMinor} {row.currency}
                 </td>
-                <td>{row.method}</td>
-                <td>{row.paidAt.slice(0, 16)}</td>
-                <td>{row.voidedAt ? row.voidReason : <VoidPayment id={row.id} />}</td>
+                <td data-label="Method">{row.method}</td>
+                <td data-label="Paid">{row.paidAt.slice(0, 16)}</td>
+                <td data-label="Void">
+                  {row.voidedAt ? row.voidReason : <VoidPayment id={row.id} />}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -33,6 +33,7 @@ describe("classifyFailure", () => {
     expect(classifyFailure("RESULT_INVALID_SMS_FORMAT")).toBe("permanent");
     expect(classifyFailure("RESULT_ERROR_GENERIC_FAILURE", "STATE_IN_SERVICE")).toBe("transient");
     expect(classifyFailure("RESULT_ERROR_GENERIC_FAILURE", "OUT_OF_SERVICE")).toBe("sim_problem");
+    expect(classifyFailure("SHORTCUT_FAILED")).toBe("permanent");
     expect(classifyFailure("SOMETHING_NEW")).toBe("unknown");
   });
 });

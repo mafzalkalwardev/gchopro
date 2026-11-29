@@ -1,15 +1,12 @@
 "use client";
 
+import { csrf } from "@/lib/csrf";
+
 import { FormEvent, useState, useSyncExternalStore } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
 import { useLocale } from "@/lib/locale";
 import { Mark } from "../mark";
 import { LanguageSwitch, ThemeSwitch } from "../preferences";
-
-function csrfToken(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row === undefined ? "" : decodeURIComponent(row.slice("__Host-gcho_csrf=".length));
-}
 
 function useHydrated(): boolean {
   return useSyncExternalStore(
@@ -29,7 +26,7 @@ export default function LoginPage() {
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/admin/auth/login", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken() },
+      headers: { "content-type": "application/json", "x-csrf-token": csrf() },
       body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
     });
     if (!response.ok) {
@@ -79,7 +76,7 @@ export default function LoginPage() {
           <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
             Sign in
           </button>
-          {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+          {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
         </form>
       </section>
     </main>

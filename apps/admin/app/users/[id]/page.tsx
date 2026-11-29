@@ -21,7 +21,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
     <main className="min-h-screen bg-paper text-ink">
       <BenchNav username={session.username} />
       <section className="px-6 py-8">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <h1 className="font-display text-4xl">
             <span className="sr-only">{await screenText("user")}</span>
             {user.displayName}
@@ -41,10 +41,19 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           </p>
         ) : null}
         <p className="mt-2 font-mono text-sm">{user.username}</p>
-        <p className="mt-4 font-body">
-          Status {user.status}. Line{" "}
-          {user.sim?.phoneNumber ?? user.sim?.carrierName ?? "unassigned"}.
-        </p>
+        <p className="mt-4 font-body">Status {user.status}.</p>
+        {user.lines.length > 0 ? (
+          <ol className="mt-2 list-decimal pl-5 font-body">
+            {user.lines.map((line) => (
+              <li key={line.simId}>
+                {line.phoneNumber ?? line.carrierName ?? "Number"} — {line.sentToday} of{" "}
+                {line.dailyCap} today
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-2 font-body">No numbers assigned.</p>
+        )}
         <h2 className="mt-8 font-display text-2xl">Subscription</h2>
         {user.subscription ? (
           <p className="mt-2 font-body">
@@ -84,10 +93,19 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           userId={user.id}
           status={user.status}
           subscriptionId={user.subscription?.id ?? null}
-          sims={sims.map((sim) => ({
-            id: sim.id,
-            label: sim.phoneNumber ?? sim.carrierName ?? sim.id,
-          }))}
+          lines={user.lines.map((line) => ({ simId: line.simId, dailyCap: line.dailyCap }))}
+          sims={[
+            ...user.lines.map((line) => ({
+              id: line.simId,
+              label: line.phoneNumber ?? line.carrierName ?? line.simId,
+            })),
+            ...sims
+              .filter((sim) => user.lines.every((line) => line.simId !== sim.id))
+              .map((sim) => ({
+                id: sim.id,
+                label: sim.phoneNumber ?? sim.carrierName ?? sim.id,
+              })),
+          ]}
         />
       </section>
     </main>

@@ -35,7 +35,7 @@ export default async function SubscriptionsPage({
             </a>
           ))}
         </nav>
-        <table className="mt-6 w-full border-collapse font-body text-sm">
+        <table className="stack mt-6 w-full border-collapse font-body text-sm">
           <thead>
             <tr className="border-b border-ink/20 text-left font-mono text-xs uppercase">
               <th className="py-2">User</th>
@@ -47,12 +47,12 @@ export default async function SubscriptionsPage({
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-b border-ink/10">
-                <td className="py-3">
+                <td className="py-3" data-label="User">
                   <a href={`/users/${row.userId}`}>{row.userId}</a>
                 </td>
-                <td>{row.status}</td>
-                <td>{row.endsAt.slice(0, 16)}</td>
-                <td>
+                <td data-label="Status">{row.status}</td>
+                <td data-label="Ends">{row.endsAt.slice(0, 16)}</td>
+                <td data-label="Plan">
                   {row.planQuantity} {row.planUnit}
                 </td>
               </tr>

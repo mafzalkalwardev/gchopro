@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState, type FormEvent } from "react";
 
 type Option = { id: string; label: string };
 
@@ -217,7 +214,7 @@ export function UserForm({
       <button className="bg-ink px-3 py-2 font-body text-paper" type="submit">
         {mode === "create" ? "Create user" : "Save user"}
       </button>
-      {error.length > 0 ? <p className="font-body text-sm text-signal">{error}</p> : null}
+      {error.length > 0 ? <p className="font-body text-sm notice">{error}</p> : null}
       {password.length > 0 ? (
         <p className="font-body text-sm">
           Initial password, shown once:{" "}

@@ -43,17 +43,20 @@ export default async function AnalyticsPage({
             className="border border-ink bg-paper px-3 py-2"
             type="date"
             name="from"
+            aria-label="from"
             defaultValue={report.from}
           />
           <input
             className="border border-ink bg-paper px-3 py-2"
             type="date"
             name="to"
+            aria-label="to"
             defaultValue={report.to}
           />
           <select
             className="border border-ink bg-paper px-3 py-2"
             name="granularity"
+            aria-label="granularity"
             defaultValue={report.granularity}
           >
             <option value="day">day</option>
@@ -63,18 +66,21 @@ export default async function AnalyticsPage({
           <input
             className="border border-ink bg-paper px-3 py-2"
             name="userId"
+            aria-label={await screenText("users")}
             defaultValue={query.userId ?? ""}
-            placeholder="user"
+            placeholder={await screenText("users")}
           />
           <input
             className="border border-ink bg-paper px-3 py-2"
             name="simId"
+            aria-label={await screenText("sim")}
             defaultValue={query.simId ?? ""}
-            placeholder="sim"
+            placeholder={await screenText("sim")}
           />
           <select
             className="border border-ink bg-paper px-3 py-2"
             name="metric"
+            aria-label="metric"
             defaultValue={query.metric ?? "sent"}
           >
             <option value="sent">sent</option>
@@ -94,7 +100,7 @@ export default async function AnalyticsPage({
         ) : (
           <TrafficChart points={report.series} />
         )}
-        <table className="mt-6 w-full max-w-4xl border-collapse font-mono text-sm">
+        <table className="stack mt-6 w-full max-w-4xl border-collapse font-mono text-sm">
           <thead>
             <tr className="border-b border-ink/20 text-left">
               <th className="py-2 pr-3">day</th>
@@ -109,13 +115,27 @@ export default async function AnalyticsPage({
           <tbody>
             {report.series.map((point) => (
               <tr key={point.bucket} className="border-b border-ink/10">
-                <td className="py-2 pr-3">{point.bucket}</td>
-                <td className="py-2 pr-3">{point.sent}</td>
-                <td className="py-2 pr-3">{point.delivered}</td>
-                <td className="py-2 pr-3">{point.failed}</td>
-                <td className="py-2 pr-3">{point.received}</td>
-                <td className="py-2 pr-3">{point.deliveryRatio ?? "—"}</td>
-                <td className="py-2">{point.avgDeliverySec ?? "—"}</td>
+                <td className="py-2 pr-3" data-label="day">
+                  {point.bucket}
+                </td>
+                <td className="py-2 pr-3" data-label="sent">
+                  {point.sent}
+                </td>
+                <td className="py-2 pr-3" data-label="delivered">
+                  {point.delivered}
+                </td>
+                <td className="py-2 pr-3" data-label="failed">
+                  {point.failed}
+                </td>
+                <td className="py-2 pr-3" data-label="received">
+                  {point.received}
+                </td>
+                <td className="py-2 pr-3" data-label="ratio">
+                  {point.deliveryRatio ?? "—"}
+                </td>
+                <td className="py-2" data-label="sec">
+                  {point.avgDeliverySec ?? "—"}
+                </td>
               </tr>
             ))}
           </tbody>

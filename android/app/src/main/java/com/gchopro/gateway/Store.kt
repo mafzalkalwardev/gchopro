@@ -62,6 +62,12 @@ object Store {
         prefs(context).edit().putLong("lastProviderId", id).apply()
     }
 
+    fun lastMmsId(context: Context) = prefs(context).getLong("lastMmsId", 0L)
+
+    fun setLastMmsId(context: Context, id: Long) {
+        prefs(context).edit().putLong("lastMmsId", id).apply()
+    }
+
     fun sentIds(context: Context): Set<String> {
         val raw = prefs(context).getString("sentIds", "") ?: ""
         if (raw.isBlank()) return emptySet()

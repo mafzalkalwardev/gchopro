@@ -1,4 +1,5 @@
 import { SAFE_TEXT } from "@gchopro/core";
+import { screenText } from "@/lib/copy";
 import PasswordForm from "./password-form";
 
 export const dynamic = "force-dynamic";
@@ -14,5 +15,6 @@ export default async function PasswordPage({
   searchParams: Promise<{ reason?: string }>;
 }) {
   const query = await searchParams;
-  return <PasswordForm notice={notice(query.reason)} />;
+  const title = await screenText("portal_password");
+  return <PasswordForm title={title} notice={notice(query.reason)} />;
 }

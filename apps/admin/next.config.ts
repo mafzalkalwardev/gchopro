@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: root,
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ["@gchopro/config"],
+  transpilePackages: ["@gchopro/config", "@gchopro/ui"],
   serverExternalPackages: ["postgres", "ioredis", "@node-rs/argon2", "rate-limiter-flexible"],
   webpack: (config, { isServer, nextRuntime }) => {
     if (!isServer || nextRuntime === "edge") return config;

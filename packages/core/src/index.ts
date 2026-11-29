@@ -99,8 +99,11 @@ export {
   deviceEvent,
   deviceEventsBody,
   devicePatch,
+  callResultBody,
   heartbeatBody,
   inboxBody,
+  iphoneGatewayRequest,
+  iphoneReportBody,
   pairingRequest,
   pauseRequest,
   registerBody,
@@ -125,6 +128,14 @@ export {
   type StoredSimIdentity,
 } from "./device/reconcile.js";
 export { aggregateReport, testNumberAllowed, type AggregatedStatus } from "./device/reports.js";
+export {
+  chooseSendingLine,
+  lineRoom,
+  type LineCandidate,
+  type LineChoice,
+  type LineState,
+} from "./sms/lines.js";
+export { IPHONE_WAKE_SUBJECT, IPHONE_WAKE_TEXT } from "./device/shortcut.js";
 export { classifyFailure, type FailureClass } from "./health/classify.js";
 export {
   evaluateHealth,

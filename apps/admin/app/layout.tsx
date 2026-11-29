@@ -22,6 +22,15 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
+export async function generateViewport() {
+  const theme = await themeClass();
+  return {
+    width: "device-width",
+    initialScale: 1,
+    themeColor: theme === "dark" ? "#202124" : "#F8F9FA",
+  };
+}
+
 // The CSP nonce is per request, so the document cannot be cached from the build.
 export const dynamic = "force-dynamic";
 
@@ -37,7 +46,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <LocaleProvider locale={locale} dark={theme === "dark"}>
           {children}
         </LocaleProvider>
-        <footer className="max-w-3xl px-6 py-6 font-body text-sm leading-6 text-ink/60">
+        <footer className="max-w-3xl px-6 py-6 font-body text-sm leading-6 text-ink/70">
           {POLICY_TEXT}
         </footer>
       </body>

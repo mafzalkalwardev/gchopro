@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { screenCopy } from "@gchopro/core/i18n";
+import { useLocale } from "@/lib/locale";
 
 const SOURCES = [
   ["existing_customer", "Existing customer"],
@@ -110,7 +109,7 @@ function Fields({ contact, numberLocked }: { contact?: SavedContact; numberLocke
   );
 }
 
-export function ContactForm() {
+export function ContactForm({ embedded = false }: { embedded?: boolean }) {
   const [error, setError] = useState("");
   const note = useOptedOutNote();
 
@@ -147,7 +146,7 @@ export function ContactForm() {
   }
 
   return (
-    <div className="mt-8 grid max-w-xl gap-8">
+    <div className={embedded ? "mt-4 grid max-w-xl gap-6" : "mt-8 grid max-w-xl gap-8"}>
       <form
         className="grid gap-3"
         method="post"
@@ -155,7 +154,7 @@ export function ContactForm() {
         onSubmit={(event) => void save(event)}
       >
         <input type="hidden" name="next" value="/contacts" />
-        <h2 className="font-display text-2xl">Save a contact</h2>
+        {embedded ? null : <h2 className="font-display text-2xl">Save a contact</h2>}
         <Fields />
         <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
           Save contact
@@ -173,7 +172,7 @@ export function ContactForm() {
         />
       </label>
       {note.length > 0 ? <p className="font-body text-sm">{note}</p> : null}
-      {error.length > 0 ? <p className="font-body text-sm text-signal">{error}</p> : null}
+      {error.length > 0 ? <p className="font-body text-sm notice">{error}</p> : null}
     </div>
   );
 }
@@ -214,7 +213,7 @@ export function ContactEditor({ contact }: { contact: SavedContact }) {
       <button className="mt-1 w-full bg-ink font-body text-paper md:w-fit" type="submit">
         Save
       </button>
-      {error.length > 0 ? <p className="font-body text-sm text-signal">{error}</p> : null}
+      {error.length > 0 ? <p className="font-body text-sm notice">{error}</p> : null}
     </form>
   );
 }
@@ -258,7 +257,91 @@ export function SavePeerContact({
       <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
         Save contact
       </button>
-      {error.length > 0 ? <p className="font-body text-sm text-signal">{error}</p> : null}
+      {error.length > 0 ? <p className="font-body text-sm notice">{error}</p> : null}
     </form>
+  );
+}
+
+export function ContactDirectory({
+  contacts,
+  searchLabel,
+  createLabel,
+  editLabel,
+}: {
+  contacts: SavedContact[];
+  searchLabel: string;
+  createLabel: string;
+  editLabel: string;
+}) {
+  const locale = useLocale();
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const needle = query.trim().toLowerCase();
+  const rows =
+    needle.length === 0
+      ? contacts
+      : contacts.filter((contact) => {
+          const name = contact.name.toLowerCase();
+          const number = contact.number.toLowerCase();
+          return name.includes(needle) || number.includes(needle);
+        });
+
+  return (
+    <div className="mt-6 max-w-xl">
+      <input
+        className="min-h-11 w-full rounded-full border border-ink/20 bg-paper px-4 font-body text-sm"
+        aria-label={searchLabel}
+        placeholder={searchLabel}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <button
+        className="mt-3 flex min-h-11 w-full items-center justify-center rounded-full bg-ink px-4 font-body text-sm text-paper"
+        type="button"
+        onClick={() => setCreating((open) => !open)}
+      >
+        {createLabel}
+      </button>
+      {creating ? <ContactForm embedded /> : null}
+      {contacts.length === 0 ? (
+        <p className="mt-6 font-body text-sm">{screenCopy(locale, "no_contacts")}</p>
+      ) : rows.length === 0 ? (
+        <p className="mt-6 font-body text-sm">{screenCopy(locale, "no_matches")}</p>
+      ) : null}
+      <ul className="mt-4">
+        {rows.map((contact) => (
+          <li key={contact.id} className="border-b border-ink/15 py-2">
+            <div className="flex min-h-11 items-center gap-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-body">{contact.name}</span>
+                <span className="block truncate font-mono text-sm text-ink/70">
+                  {contact.number}
+                </span>
+              </span>
+              <button
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-ink/20"
+                type="button"
+                aria-label={`${editLabel} ${contact.name}`}
+                onClick={() =>
+                  setEditing((current) => (current === contact.id ? null : contact.id))
+                }
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M4 20h4l10.2-10.2-4-4L4 16z"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M12.2 5.8l4 4" stroke="currentColor" strokeWidth="1.6" />
+                </svg>
+              </button>
+            </div>
+            {editing === contact.id ? <ContactEditor contact={contact} /> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

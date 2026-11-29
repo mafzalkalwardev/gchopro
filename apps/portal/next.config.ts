@@ -7,13 +7,14 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 loadRootEnv(root);
 
 const nextConfig: NextConfig = {
+  distDir: process.env.PORTAL_DIST_DIR ?? ".next",
   // Next's standalone tracer recreates pnpm symlinks. Windows denies that without
   // developer mode, so the Linux CI build is the standalone build.
   output: process.platform === "win32" ? undefined : "standalone",
   outputFileTracingRoot: root,
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ["@gchopro/config"],
+  transpilePackages: ["@gchopro/config", "@gchopro/ui"],
   serverExternalPackages: ["postgres", "ioredis", "@node-rs/argon2", "rate-limiter-flexible"],
   webpack: (config, { isServer, nextRuntime }) => {
     if (!isServer || nextRuntime === "edge") return config;

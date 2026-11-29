@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { COOKIE } from "@gchopro/core";
 import { isSessionRecord, readSession, sessionStep, type SessionRecord } from "@gchopro/db";
+import { DeskMenu } from "@/app/desk-menu";
 import { Mark } from "@/app/mark";
 import { screenText } from "@/lib/copy";
 import { RailLinks } from "@/lib/rail";
@@ -17,45 +18,37 @@ export async function requirePortal(): Promise<SessionRecord> {
   return session;
 }
 
-export async function PortalNav({
-  unread,
-  username,
-  userId,
-}: {
-  unread: number;
-  username: string;
-  userId: string;
-}) {
+export async function PortalNav({ unread, username }: { unread: number; username: string }) {
   const items = [
-    { href: "/", label: await screenText("nav_inbox") },
-    { href: "/contacts", label: await screenText("nav_contacts") },
-    { href: "/groups", label: await screenText("nav_groups") },
-    { href: "/scheduled", label: await screenText("nav_scheduled") },
+    { href: "/", label: await screenText("nav_inbox"), icon: "inbox" },
+    { href: "/contacts", label: await screenText("nav_contacts"), icon: "contacts" },
+    { href: "/groups", label: await screenText("nav_groups"), icon: "groups" },
+    { href: "/dial", label: await screenText("dial"), icon: "dial" },
     {
       href: "/settings",
       label: await screenText("nav_settings"),
-      match: ["/settings", "/templates", "/usage", "/notices"],
+      icon: "settings",
+      match: ["/settings", "/templates", "/scheduled", "/usage", "/notices"],
     },
   ];
   return (
-    <aside className="rail py-6">
-      <p className="flex items-center gap-2 px-3 font-mono text-sm">
-        <Mark />
-        GChoPro
-      </p>
-      <RailLinks items={items} unread={unread} />
-      <div className="rail-account">
-        <p data-testid="signed-in" className="px-3 font-body text-sm">
-          {username}
-        </p>
-        <p
-          data-testid="user-id"
-          className="truncate px-3 font-mono text-xs text-ink/60"
-          title={userId}
-        >
-          {userId}
-        </p>
+    <>
+      <div className="portal-bar sticky top-0 z-20 flex items-center gap-3 bg-paper px-4 py-2 lg:hidden">
+        <DeskMenu />
+        <span className="font-body text-sm">GChoPro</span>
       </div>
-    </aside>
+      <aside className="rail px-3 py-5">
+        <p className="flex items-center gap-2 px-2 font-body text-sm">
+          <Mark />
+          GChoPro
+        </p>
+        <RailLinks items={items} unread={unread} />
+        <div className="rail-account">
+          <p data-testid="signed-in" className="px-3 font-body text-sm">
+            {username}
+          </p>
+        </div>
+      </aside>
+    </>
   );
 }

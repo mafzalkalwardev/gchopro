@@ -1,5 +1,5 @@
 import { AppError, COOKIE, SAFE_TEXT, apiData, conversationPatch, loadEnv } from "@gchopro/core";
-import { listThread, markRead, patchConversation } from "@gchopro/db";
+import { listThread, markRead, patchConversation, withMediaFlags } from "@gchopro/db";
 import { allowFormPost, caught, formRedirect, guardCsrf, readJson, tokenFrom } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -17,7 +17,9 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   try {
-    return apiData(await listThread(await tokenFrom(COOKIE.portal), await idOf(context)));
+    return apiData(
+      await withMediaFlags(await listThread(await tokenFrom(COOKIE.portal), await idOf(context))),
+    );
   } catch (error) {
     return caught(error);
   }

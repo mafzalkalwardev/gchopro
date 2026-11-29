@@ -60,7 +60,12 @@ test("admin authenticator, portal password change, and revocation under 5 second
   await portalPage.getByRole("button", { name: "Change password" }).click();
   await portalPage.getByRole("button", { name: "Accept" }).click();
   await expect(portalPage.getByTestId("sse")).toHaveText("open");
-  const userId = (await portalPage.getByTestId("user-id").innerText()).trim();
+  const profile = (await (
+    await portalPage.request.get("https://portal.localhost:3000/api/portal/me")
+  ).json()) as {
+    data: { id: string };
+  };
+  const userId = profile.data.id;
   const oldPortal =
     (await portal.cookies("https://portal.localhost")).find(
       (cookie) => cookie.name === "__Host-gcho_portal",

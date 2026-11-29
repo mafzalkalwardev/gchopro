@@ -61,6 +61,16 @@ export const statusReportBody = z.union([
   z.object({ reports: z.array(statusReport).min(1).max(50) }),
 ]);
 
+export const iphoneGatewayRequest = z.object({
+  name: z.string().min(1).max(80),
+  email: z.string().email(),
+});
+
+export const iphoneReportBody = z.object({
+  id: z.string().uuid(),
+  result: z.enum(["sent", "failed"]),
+});
+
 export const deviceEvent = z.object({
   kind: z.enum([
     "permission_missing",
@@ -82,12 +92,19 @@ export const inboxMessage = z.object({
   subscriptionId: z.number().int(),
   address: z.string().min(1).max(32),
   body: z.string().max(2000),
+  mediaType: z.literal("image/jpeg").optional(),
+  media: z.string().max(800_000).optional(),
   direction: z.literal("in"),
   receivedAt: iso,
 });
 
 export const inboxBody = z.object({
   messages: z.array(inboxMessage).max(50),
+});
+
+export const callResultBody = z.object({
+  id: z.string().uuid(),
+  status: z.enum(["placed", "ended", "failed"]),
 });
 
 export const pairingRequest = z.object({

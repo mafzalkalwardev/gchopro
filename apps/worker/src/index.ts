@@ -28,6 +28,7 @@ import {
   sweepLeases,
   tickSubscriptions,
   translateQueued,
+  wakeShortcut,
 } from "@gchopro/db";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 
@@ -44,6 +45,22 @@ logger.info(redactForLog({ phase: "m8" }), "worker started");
 
 async function sendJob(job: Job<{ messageId: string }>): Promise<void> {
   const result = await processSend(job.data.messageId);
+  if (result.kind === "dispatch") {
+    try {
+      const wake = await wakeShortcut(job.data.messageId);
+      if (wake === "sent") {
+        logger.info(redactForLog({ messageId: job.data.messageId }), "shortcut wake");
+      }
+    } catch (error) {
+      logger.error(
+        {
+          messageId: job.data.messageId,
+          message: error instanceof Error ? error.message : "wake failed",
+        },
+        "shortcut wake failed",
+      );
+    }
+  }
   if (result.kind === "hold" || result.kind === "wait") {
     if (job.token === undefined) throw new Error("send job has no lock token");
     await job.moveToDelayed(Date.now() + result.delayMs, job.token);

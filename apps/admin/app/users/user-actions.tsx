@@ -1,26 +1,28 @@
 "use client";
 
+import { csrf } from "@/lib/csrf";
+
 import { useState, type FormEvent } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
 import { useLocale } from "@/lib/locale";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
-
 type SimOption = { id: string; label: string };
+type AssignedLine = { simId: string; dailyCap: number };
+
+const CAPS = [50, 100, 150, 200];
 
 export function UserActions({
   userId,
   status,
   subscriptionId,
   sims,
+  lines,
 }: {
   userId: string;
   status: string;
   subscriptionId: string | null;
   sims: SimOption[];
+  lines: AssignedLine[];
 }) {
   const locale = useLocale();
   const [message, setMessage] = useState("");
@@ -56,24 +58,60 @@ export function UserActions({
       <form
         onSubmit={(event) => {
           const form = new FormData(event.currentTarget);
-          confirmSubmit(event, `/api/admin/users/${userId}/assign-sim`, {
-            simId: String(form.get("simId") ?? "") || null,
+          const next = [0, 1, 2, 3].flatMap((index) => {
+            const simId = String(form.get(`sim-${index}`) ?? "");
+            if (simId.length === 0) return [];
+            const dailyCap = Number(form.get(`cap-${index}`));
+            const fallback = CAPS[index] ?? 50;
+            return [
+              {
+                simId,
+                dailyCap: Number.isInteger(dailyCap) && dailyCap >= 1 ? dailyCap : fallback,
+              },
+            ];
           });
+          confirmSubmit(event, `/api/admin/users/${userId}/assign-sim`, { lines: next });
         }}
       >
-        <label className="grid gap-1 font-body text-sm" htmlFor="assign-sim">
-          Assign a free SIM
-        </label>
-        <select id="assign-sim" className="border border-ink bg-paper px-3 py-2" name="simId">
-          <option value="">Unassign</option>
-          {sims.map((sim) => (
-            <option key={sim.id} value={sim.id}>
-              {sim.label}
-            </option>
-          ))}
-        </select>
+        <p className="font-body text-sm">
+          Assign up to four numbers in send order. Messages go out on the first number until its
+          daily cap, then the next number. An off number is skipped. A paused or suspended number
+          stops sending.
+        </p>
+        {[0, 1, 2, 3].map((index) => (
+          <div key={index} className="mt-3 grid gap-2">
+            <label className="font-body text-sm" htmlFor={`assign-sim-${index}`}>
+              Number {index + 1}
+            </label>
+            <select
+              id={`assign-sim-${index}`}
+              className="border border-ink bg-paper px-3 py-2"
+              name={`sim-${index}`}
+              defaultValue={lines[index]?.simId ?? ""}
+            >
+              <option value="">None</option>
+              {sims.map((sim) => (
+                <option key={sim.id} value={sim.id}>
+                  {sim.label}
+                </option>
+              ))}
+            </select>
+            <label className="font-body text-sm" htmlFor={`assign-cap-${index}`}>
+              Daily cap
+            </label>
+            <input
+              id={`assign-cap-${index}`}
+              className="border border-ink bg-paper px-3 py-2"
+              name={`cap-${index}`}
+              type="number"
+              min={1}
+              max={100000}
+              defaultValue={lines[index]?.dailyCap ?? CAPS[index] ?? 50}
+            />
+          </div>
+        ))}
         <button className="mt-2 border border-ink px-3 py-2" type="submit">
-          Save line
+          Save numbers
         </button>
       </form>
       {subscriptionId ? (
@@ -222,7 +260,7 @@ export function UserActions({
           Revoke sessions
         </button>
       </form>
-      {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+      {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
     </div>
   );
 }

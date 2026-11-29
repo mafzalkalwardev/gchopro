@@ -1,13 +1,10 @@
 "use client";
 
+import { csrf } from "@/lib/csrf";
+
 import { FormEvent, useEffect, useState } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
 import { useLocale } from "@/lib/locale";
-
-function csrfToken(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row === undefined ? "" : decodeURIComponent(row.slice("__Host-gcho_csrf=".length));
-}
 
 export default function TotpPage() {
   const locale = useLocale();
@@ -18,7 +15,7 @@ export default function TotpPage() {
   useEffect(() => {
     void fetch("/api/admin/auth/totp/enroll", {
       method: "POST",
-      headers: { "x-csrf-token": csrfToken() },
+      headers: { "x-csrf-token": csrf() },
     }).then(async (response) => {
       if (!response.ok) return;
       const body = (await response.json()) as { data: { otpauthUrl: string } };
@@ -31,7 +28,7 @@ export default function TotpPage() {
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/admin/auth/totp/verify", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken() },
+      headers: { "content-type": "application/json", "x-csrf-token": csrf() },
       body: JSON.stringify({ code: form.get("code") }),
     });
     const body = (await response.json()) as {
@@ -96,7 +93,7 @@ export default function TotpPage() {
           <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
             Verify
           </button>
-          {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+          {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
         </form>
       </section>
     </main>

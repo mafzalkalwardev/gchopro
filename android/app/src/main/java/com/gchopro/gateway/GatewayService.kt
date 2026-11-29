@@ -68,8 +68,10 @@ class GatewayService : Service() {
             }
         }
         flushReports(client)
+        flushInbox(client)
         val pending = client.pending()
         if (pending.rotate) rotate(client)
+        handleCalls(client, pending.body.optJSONArray("calls"))
         val messages = pending.body.optJSONArray("messages")
         pollMs = if (messages != null && messages.length() > 0) 3_000L else 10_000L
         if (messages == null) return
@@ -80,18 +82,50 @@ class GatewayService : Service() {
             val row = messages.getJSONObject(i)
             val id = row.getString("id")
             if (Store.sentIds(this).contains(id)) continue
-            val sent = SmsSender.send(
-                this,
-                Dispatch(
-                    id,
-                    row.getInt("subscriptionId"),
-                    row.getInt("slotIndex"),
-                    row.getString("address"),
-                    row.getString("body"),
-                ),
-                activeIds.contains(row.getInt("subscriptionId")),
+            val dispatch = Dispatch(
+                id,
+                row.getInt("subscriptionId"),
+                row.getInt("slotIndex"),
+                row.getString("address"),
+                row.optString("body", ""),
             )
+            val media = row.optString("media", "")
+            val sent = if (media.isNotEmpty()) {
+                MmsSender.send(this, dispatch, android.util.Base64.decode(media, android.util.Base64.DEFAULT))
+            } else {
+                SmsSender.send(this, dispatch, activeIds.contains(row.getInt("subscriptionId")))
+            }
             if (sent) break
+        }
+    }
+
+    private fun flushInbox(client: DeskClient) {
+        val rows = InboxReader.readNew(this)
+        if (rows.length() == 0) return
+        client.inbox(rows)
+    }
+
+    private fun handleCalls(client: DeskClient, calls: org.json.JSONArray?) {
+        if (calls == null) return
+        for (index in 0 until calls.length()) {
+            val call = calls.getJSONObject(index)
+            val id = call.getString("id")
+            if (call.optString("status") == "hangup") {
+                CallService.hangup()
+                client.callResult(id, "ended")
+                continue
+            }
+            try {
+                CallService.place(
+                    this,
+                    call.getString("number"),
+                    call.getInt("subscriptionId"),
+                    call.getInt("slotIndex"),
+                )
+                client.callResult(id, "placed")
+            } catch (_: Exception) {
+                client.callResult(id, "failed")
+            }
         }
     }
 

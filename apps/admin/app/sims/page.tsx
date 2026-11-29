@@ -25,20 +25,22 @@ export default async function SimsPage({
           <input
             className="border border-ink/20 bg-paper px-3 py-2"
             name="health"
-            placeholder="Health"
+            aria-label={await screenText("status")}
+            placeholder={await screenText("status")}
             defaultValue={query.health ?? ""}
           />
           <input
             className="border border-ink/20 bg-paper px-3 py-2"
             name="deviceId"
-            placeholder="Device"
+            aria-label={await screenText("device")}
+            placeholder={await screenText("device")}
             defaultValue={query.deviceId ?? ""}
           />
           <button className="border border-ink px-4 py-2" type="submit">
             Filter
           </button>
         </form>
-        <table className="mt-6 w-full font-body text-sm">
+        <table className="stack mt-6 w-full font-body text-sm">
           <thead>
             <tr className="border-b border-ink/20 text-left font-mono text-xs uppercase">
               <th className="py-2">Line</th>
@@ -51,15 +53,15 @@ export default async function SimsPage({
           <tbody>
             {sims.map((sim) => (
               <tr key={sim.id} className="border-b border-ink/10">
-                <td className="py-3">
+                <td className="py-3" data-label="Line">
                   <a href={`/sims/${sim.id}`}>{sim.phoneNumber ?? sim.carrierName ?? "SIM"}</a>
                 </td>
-                <td>{sim.deviceName}</td>
-                <td>
+                <td data-label="Device">{sim.deviceName}</td>
+                <td data-label="Health">
                   <HealthMark health={sim.health} />
                 </td>
-                <td>{sim.assignedUser?.username ?? "Unassigned"}</td>
-                <td>
+                <td data-label="User">{sim.assignedUser?.username ?? "Unassigned"}</td>
+                <td data-label="Today">
                   {sim.usageToday.sent} / {sim.usageToday.segments}
                 </td>
               </tr>

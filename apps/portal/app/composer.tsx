@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useRouter } from "next/navigation";
+import { screenCopy } from "@gchopro/core/i18n";
+import { csrf } from "@/lib/csrf";
+import { useLocale } from "@/lib/locale";
+import { shrinkPicture } from "./shrink-picture";
 
 type Payload = {
   error?: string;
@@ -22,20 +22,24 @@ type Payload = {
 
 export function Composer({
   to,
-  templates,
   returnTo = "/",
+  initialTo,
 }: {
   to?: string;
-  templates: { id: string; name: string; shared: boolean }[];
   returnTo?: string;
+  initialTo?: string;
 }) {
+  const locale = useLocale();
   const [body, setBody] = useState("");
-  const [chips, setChips] = useState<string[]>([]);
+  const [picture, setPicture] = useState("");
+  const [chips, setChips] = useState<string[]>(
+    initialTo && initialTo.trim().length > 0 ? [initialTo.trim()] : [],
+  );
   const [draft, setDraft] = useState("");
-  const [templateId, setTemplateId] = useState("");
-  const [when, setWhen] = useState("");
-  const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const text = (id: Parameters<typeof screenCopy>[1]) => screenCopy(locale, id);
 
   function numbers(): string[] {
     if (to !== undefined) return [to];
@@ -66,11 +70,11 @@ export function Composer({
   }
 
   function payload(peer: string) {
+    const caption = body.trim();
     return {
       to: peer,
-      body: body.length > 0 ? body : "Hello",
-      templateId: templateId.length > 0 ? templateId : undefined,
-      scheduledFor: when.length > 0 ? new Date(when).toISOString() : undefined,
+      body: caption.length > 0 ? caption : picture.length > 0 ? "Picture" : "",
+      ...(picture.length > 0 ? { mediaType: "image/jpeg" as const, media: picture } : {}),
     };
   }
 
@@ -85,39 +89,53 @@ export function Composer({
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError("");
     const recipients = numbers();
     if (recipients.length === 0) {
-      setError("Add a number, then press Enter.");
+      setError(text("add_number"));
       return;
     }
-    if (recipients.length === 1) {
-      const result = await post("/api/portal/messages", payload(recipients[0] ?? ""));
-      if (result.error) {
-        setError(result.message ?? "The message was not accepted.");
+    if (recipients.length > 1 && picture.length > 0) {
+      setError(text("picture_one"));
+      return;
+    }
+    setBusy(true);
+    try {
+      if (recipients.length === 1) {
+        const result = await post("/api/portal/messages", payload(recipients[0] ?? ""));
+        if (result.error) {
+          setError(result.message ?? text("message_rejected"));
+          return;
+        }
+        const id = result.data?.conversationId ?? result.data?.message?.conversationId;
+        setBody("");
+        setPicture("");
+        if (to !== undefined) {
+          window.dispatchEvent(new CustomEvent("gcho-live"));
+          return;
+        }
+        if (id) router.push(`/c/${id}`);
         return;
       }
-      const id = result.data?.conversationId ?? result.data?.message?.conversationId;
-      if (id) window.location.href = `/c/${id}`;
-      return;
+      const result = await post("/api/portal/group-sends", {
+        recipients,
+        body,
+      });
+      const group = result.data as { id?: string } | undefined;
+      if (result.error || group?.id === undefined) {
+        setError(result.message ?? text("group_rejected"));
+        return;
+      }
+      router.push(`/groups/sends/${group.id}`);
+    } finally {
+      setBusy(false);
     }
-    const result = await post("/api/portal/group-sends", {
-      recipients,
-      body: body.length > 0 ? body : "Hello",
-      templateId: templateId.length > 0 ? templateId : undefined,
-      scheduledFor: when.length > 0 ? new Date(when).toISOString() : undefined,
-    });
-    const group = result.data as { id?: string } | undefined;
-    if (result.error || group?.id === undefined) {
-      setError(result.message ?? "The group was not accepted.");
-      return;
-    }
-    window.location.href = `/groups/sends/${group.id}`;
   }
 
   return (
     <form
-      className="grid content-start"
+      className={to === undefined ? "flex h-full min-h-0 flex-1 flex-col" : "grid content-start"}
       method="post"
       action="/api/portal/messages"
       onSubmit={(event) => void send(event)}
@@ -125,13 +143,13 @@ export function Composer({
       <input type="hidden" name="next" value={returnTo} />
       {to === undefined ? (
         <label className="flex min-h-11 flex-wrap items-center gap-2 border-b border-ink/15 px-1 py-2 font-body text-sm">
-          <span>To</span>
+          <span>{text("to_label")}</span>
           {chips.map((chip) => (
             <button
               key={chip}
               className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink/10 px-3 font-mono text-sm"
               type="button"
-              aria-label={`Remove ${chip}`}
+              aria-label={`${text("remove")} ${chip}`}
               onClick={() => setChips((current) => current.filter((item) => item !== chip))}
             >
               {chip}
@@ -142,7 +160,7 @@ export function Composer({
             className="min-h-11 min-w-40 flex-1 border-0 bg-transparent px-1 font-mono outline-none"
             name="to"
             value={draft}
-            placeholder="Number, then Enter"
+            placeholder={text("number_hint")}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onToKeyDown}
             required={chips.length === 0}
@@ -151,161 +169,58 @@ export function Composer({
       ) : (
         <input type="hidden" name="to" value={to} />
       )}
-      <div>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-ink/15 pt-3">
+      <div className={to === undefined ? "mt-auto border-t border-ink/15 pt-3" : ""}>
+        <div className="flex flex-wrap items-end gap-2">
           <label className="grid min-w-0 flex-1">
-            <span className="sr-only">Message</span>
+            <span className="sr-only">{text("message_label")}</span>
             <textarea
               className="min-h-11 rounded-3xl border border-ink/20 bg-paper px-4 py-2"
               name="body"
               rows={1}
-              placeholder="Text message"
+              placeholder={text("text_message")}
               value={body}
               onChange={(event) => setBody(event.target.value)}
-              required={templateId.length === 0}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey) return;
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }}
+              required={picture.length === 0}
             />
           </label>
-          <button className="min-h-11 rounded-full bg-ink px-4 font-body text-paper" type="submit">
-            Send
-          </button>
-        </div>
-        <details className="font-body text-sm">
-          <summary className="flex min-h-11 cursor-pointer items-center text-ink/70">
-            Template and schedule
-          </summary>
-          <label className="mt-2 grid gap-1">
-            Template
-            <select
-              className="rounded-2xl border border-ink/20 bg-paper px-3 py-2"
-              value={templateId}
-              onChange={(event) => setTemplateId(event.target.value)}
-            >
-              <option value="">None</option>
-              {templates.map((template) => (
-                <option key={template.id} value={template.id}>
-                  {template.shared ? "Shared: " : ""}
-                  {template.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="mt-3 grid gap-1">
-            Schedule
+          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-ink/20 px-3 font-body text-sm">
+            {text("picture")}
             <input
-              className="rounded-2xl border border-ink/20 bg-paper px-3 py-2"
-              type="datetime-local"
-              value={when}
-              onChange={(event) => setWhen(event.target.value)}
+              className="sr-only"
+              type="file"
+              accept="image/*"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                void shrinkPicture(file)
+                  .then(setPicture)
+                  .catch(() => setError(text("picture_failed")));
+              }}
             />
           </label>
           <button
-            className="mt-3 min-h-11 px-1 font-body text-sm"
-            type="button"
-            onClick={() => {
-              const peer = numbers()[0];
-              void post("/api/portal/messages/preview", payload(peer ?? "")).then((result) => {
-                if (result.error) {
-                  setError(result.message ?? "Preview failed.");
-                  return;
-                }
-                const view = result.data;
-                if (view?.segments !== undefined) {
-                  const text = view.text ?? "";
-                  setPreview(
-                    text.length > 0
-                      ? `${text}\n${view.encoding ?? ""} · ${view.segments} segments`
-                      : `${view.encoding ?? ""} · ${view.segments} segments`,
-                  );
-                }
-              });
-            }}
+            className="min-h-11 rounded-full bg-ink px-5 font-body text-sm text-paper"
+            type="submit"
+            disabled={busy}
           >
-            Preview
-          </button>
-        </details>
-        {preview.length > 0 ? <p className="font-mono text-sm">{preview}</p> : null}
-        {error.length > 0 ? <p className="font-body text-signal">{error}</p> : null}
-      </div>
-    </form>
-  );
-}
-
-export function TranslationToggle(props: {
-  original: string;
-  translated: string | null;
-  preferred: "original" | "translated";
-  unavailable: boolean;
-}) {
-  const [side, setSide] = useState(props.preferred);
-  const same = props.translated === null || props.translated === props.original;
-  const text =
-    !same && side === "translated" && props.translated !== null ? props.translated : props.original;
-  return (
-    <>
-      <p className="mt-2 whitespace-pre-wrap font-body">{text}</p>
-      {props.unavailable ? (
-        <p className="mt-2 font-body text-sm">Translation unavailable.</p>
-      ) : null}
-      {same ? null : (
-        <div className="mt-2 flex gap-3">
-          <button
-            className="border border-ink/30 px-3 font-mono text-xs"
-            type="button"
-            onClick={() => setSide("original")}
-          >
-            Original
-          </button>
-          <button
-            className="border border-ink/30 px-3 font-mono text-xs"
-            type="button"
-            onClick={() => setSide("translated")}
-          >
-            Translated
+            {text("send")}
           </button>
         </div>
-      )}
-    </>
-  );
-}
-
-export function SendOriginal({ id }: { id: string }) {
-  return (
-    <button
-      className="mt-2 border border-ink/30 px-3 font-body text-sm"
-      type="button"
-      onClick={() => {
-        void fetch(`/api/portal/messages/${id}/original`, {
-          method: "POST",
-          headers: { "x-csrf-token": csrf() },
-        }).then((response) => {
-          if (response.ok) window.location.reload();
-        });
-      }}
-    >
-      Send without translation
-    </button>
-  );
-}
-
-export function CancelButton({ id, returnTo = "/" }: { id: string; returnTo?: string }) {
-  return (
-    <form
-      method="post"
-      action={`/api/portal/messages/${id}/cancel`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void fetch(`/api/portal/messages/${id}/cancel`, {
-          method: "POST",
-          headers: { "x-csrf-token": csrf() },
-        }).then((response) => {
-          if (response.ok) window.location.reload();
-        });
-      }}
-    >
-      <input type="hidden" name="next" value={returnTo} />
-      <button className="mt-2 border border-ink/30 px-3 font-mono text-xs" type="submit">
-        Cancel
-      </button>
+        {picture.length > 0 ? (
+          <img
+            className="mt-2 max-h-32 rounded-2xl"
+            alt={text("picture_to_send")}
+            src={`data:image/jpeg;base64,${picture}`}
+          />
+        ) : null}
+        {error.length > 0 ? <p className="notice mt-2 font-body text-sm">{error}</p> : null}
+      </div>
     </form>
   );
 }

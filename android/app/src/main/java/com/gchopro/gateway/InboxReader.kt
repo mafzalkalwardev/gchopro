@@ -44,6 +44,8 @@ object InboxReader {
             }
         }
         if (max > last) Store.setLastProviderId(context, max)
+        val pictures = MmsReader.readNew(context)
+        for (index in 0 until pictures.length()) rows.put(pictures.get(index))
         return rows
     }
 }

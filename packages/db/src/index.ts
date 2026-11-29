@@ -33,6 +33,7 @@ export {
   resolveOpsAlert,
   sweepDeviceAlerts,
   syncDeviceAlert,
+  wakeShortcut,
 } from "./alerts-service.js";
 export { readBackup, recordBackup, runBackupJob, runRestoreTest } from "./backup-service.js";
 export { deleteUserData, purgeRetention } from "./retention.js";
@@ -41,7 +42,9 @@ export { consumeLimit } from "./limits.js";
 export type { AdminActor } from "./device-shared.js";
 export {
   authenticateDevice,
+  authenticateIphone,
   capacity,
+  createIphoneGateway,
   createPairing,
   getDevice,
   getSim,
@@ -61,7 +64,13 @@ export {
   retireDevice,
   rotateDeviceToken,
 } from "./device-service.js";
-export { applyStatusReports, ingestInbox, pendingWork } from "./device-messages.js";
+export {
+  applyStatusReports,
+  claimIphoneNext,
+  ingestInbox,
+  pendingWork,
+  reportIphone,
+} from "./device-messages.js";
 export {
   claimTranslationJobs,
   sendUntranslated,
@@ -79,6 +88,7 @@ export {
   systemHealth,
 } from "./analytics-service.js";
 export {
+  assignUserLines,
   assignUserSim,
   createNotice,
   createSubscription,
@@ -136,6 +146,7 @@ export {
   importContacts,
   listContactGroups,
   listContacts,
+  listGroupChat,
   patchContact,
   saveContactGroup,
 } from "./contacts.js";
@@ -152,3 +163,15 @@ export {
   saveSharedTemplate,
 } from "./catalog.js";
 export * from "./schema.js";
+export {
+  callsForDevice,
+  currentCall,
+  hangupCall,
+  mediaFlags,
+  noteCall,
+  pendingMedia,
+  readOwnedMedia,
+  requestCall,
+  saveMessageMedia,
+  withMediaFlags,
+} from "./media-store.js";

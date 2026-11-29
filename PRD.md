@@ -44,11 +44,11 @@ Free tools only unless a paid tool is listed under Paid later in `MEMORY.md`.
 
 ## Acceptance criteria
 
-- [ ] Devices and multi-SIM (GChoPro-PRD.md §22.2)
-- [ ] Users, sessions, subscriptions (§22.2)
-- [ ] Messaging and pacing (§22.2)
-- [ ] SIM health and alerts (§22.2)
-- [ ] Translation (§22.2)
-- [ ] Analytics (§22.2)
-- [ ] Security (§22.2)
-- [ ] Compliance (§22.2)
+- [x] Devices and multi-SIM (GChoPro-PRD.md §22.2)
+- [x] Users, sessions, subscriptions (§22.2)
+- [x] Messaging and pacing (§22.2)
+- [x] SIM health and alerts (§22.2)
+- [x] Translation (§22.2)
+- [x] Analytics (§22.2)
+- [x] Security (§22.2)
+- [x] Compliance (§22.2)

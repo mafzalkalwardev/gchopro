@@ -113,7 +113,7 @@ async function pollPending(
 }
 
 async function compose(page: Page, to: string, body: string): Promise<void> {
-  await page.getByRole("link", { name: "New", exact: true }).click();
+  await page.getByRole("link", { name: "Send a new message", exact: true }).click();
   await page.getByLabel("To").fill(to);
   await page.getByLabel("Message").first().fill(body);
   await page.getByRole("button", { name: "Send", exact: true }).click();

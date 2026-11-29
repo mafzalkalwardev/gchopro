@@ -25,23 +25,26 @@ Android's own SMS limiter is about 30 messages in 30 minutes. The default policy
 
 ## Signed release
 
-CI runs `assembleDebug` and does not sign a release. To sign one, create a keystore outside the repo (`*.jks` and `*.keystore` are gitignored):
+The gateway already installed on the paired phone is signed with the keystore at `%USERPROFILE%\.android\debug.keystore`. A copy for release builds is `%USERPROFILE%\.gchopro\gateway-release.keystore`. Both files are the same update key. Its certificate SHA-256 is `F0:EB:F9:30:E4:36:AB:9A:DE:72:58:6A:53:86:68:19:DB:B9:B4:D3:57:E2:18:4B:E7:5A:A6:7F:43:B2:03:C8`. A different keystore would not install over the app that is on the phone. `*.jks` and `*.keystore` are gitignored.
+
+`android/keystore.properties` is also gitignored. Point it at that same keystore:
 
 ```text
-keytool -genkeypair -alias gchopro -keyalg RSA -keysize 2048 -validity 3650 -keystore gchopro.jks
+storeFile=C:/Users/you/.android/debug.keystore
+storePassword=
+keyAlias=
+keyPassword=
 ```
 
-Then, in `android/`:
+Environment variables override the file: `GCHOPRO_KEYSTORE`, `GCHOPRO_KEYSTORE_PASSWORD`, `GCHOPRO_KEY_ALIAS`, `GCHOPRO_KEY_PASSWORD`.
+
+From `android/`:
 
 ```text
-GCHOPRO_KEYSTORE=/path/to/gchopro.jks
-GCHOPRO_KEYSTORE_PASSWORD=...
-GCHOPRO_KEY_ALIAS=gchopro
-GCHOPRO_KEY_PASSWORD=...
 ./gradlew assembleRelease
 ```
 
-The APK is under `android/app/build/outputs/apk/release/`. Without those variables, `assembleRelease` stays unsigned and `assembleDebug` is unchanged.
+The APK is under `android/app/build/outputs/apk/release/`. Without the file or the variables, `assembleRelease` stays unsigned and `assembleDebug` is unchanged. CI does not sign a release.
 
 ## On a phone
 

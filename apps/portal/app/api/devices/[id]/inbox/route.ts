@@ -11,7 +11,7 @@ export async function POST(
 ): Promise<Response> {
   const { id } = await context.params;
   return withDevice(request, id, async (device) => {
-    const body = await readDeviceJson(request, inboxBody);
+    const body = await readDeviceJson(request, inboxBody, 900_000);
     return ingestInbox(device.id, body.messages);
   });
 }

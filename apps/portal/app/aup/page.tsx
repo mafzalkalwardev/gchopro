@@ -28,7 +28,7 @@ export default async function AupPage({
             Accept
           </button>
         </form>
-        {text.length > 0 ? <p className="mt-3 font-body text-sm text-signal">{text}</p> : null}
+        {text.length > 0 ? <p className="mt-3 font-body text-sm notice">{text}</p> : null}
       </section>
     </main>
   );

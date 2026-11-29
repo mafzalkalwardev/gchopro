@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { COOKIE } from "@gchopro/core";
 import { isSessionRecord, readSession, sessionStep } from "@gchopro/db";
+import { DeskMenu } from "@/app/desk-menu";
 import { Mark } from "@/app/mark";
 import { screenText } from "@/lib/copy";
 import { RailLinks } from "@/lib/rail";
@@ -61,10 +62,13 @@ export async function BenchNav({ username }: { username: string }) {
   return (
     <>
       <header className="console-top">
-        <a href="/" className="console-brand">
-          <Mark size={32} />
-          <span>Admin console</span>
-        </a>
+        <div className="flex items-center gap-3">
+          <DeskMenu />
+          <a href="/" className="console-brand">
+            <Mark size={32} />
+            <span>Admin console</span>
+          </a>
+        </div>
         <p data-testid="signed-in" className="console-account">
           <span className="console-avatar" aria-hidden="true">
             {initial}
@@ -83,7 +87,7 @@ export function HealthMark({ health }: { health: string }) {
   const attention =
     health === "suspected_suspended" || health === "error" || health === "no_service";
   return (
-    <span className={`font-mono text-xs uppercase ${attention ? "text-signal" : "text-ink/70"}`}>
+    <span className={`font-mono text-xs uppercase ${attention ? "text-ink" : "text-ink/70"}`}>
       {health.split("_").join(" ")}
     </span>
   );

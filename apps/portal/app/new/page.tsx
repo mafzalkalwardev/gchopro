@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
+import { screenText } from "@/lib/copy";
 
-export default function NewPage() {
+export default async function NewPage() {
+  await screenText("new_message");
   redirect("/");
 }

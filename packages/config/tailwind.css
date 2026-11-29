@@ -4,9 +4,12 @@
   --color-ink: #1c1915;
   --color-paper: #f4f0e6;
   --color-signal: #c46b1a;
-  --font-display: var(--font-newsreader), "Palatino Linotype", palatino, serif;
-  --font-body: var(--font-plex-sans), "Segoe UI", sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-display:
+    var(--font-newsreader), "Palatino Linotype", palatino, "PingFang SC", "Microsoft YaHei",
+    "Noto Sans SC", serif;
+  --font-body:
+    var(--font-plex-sans), "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "PingFang SC", "Microsoft YaHei", monospace;
 }
 
 html.dark {
@@ -70,6 +73,12 @@ html.dark {
 
   a:hover {
     text-decoration: underline;
+  }
+
+  .notice {
+    border: 1px solid var(--color-signal);
+    padding: 0.75rem 1rem;
+    color: var(--color-ink);
   }
 
   nav a {

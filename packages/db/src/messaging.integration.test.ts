@@ -17,7 +17,14 @@ import {
 import { indexPhone } from "./device-shared.js";
 import { acceptAup, changePassword, login } from "./login.js";
 import { savePortalTemplate } from "./catalog.js";
-import { listThread, processSend, promoteScheduled, sendGroup, sendMessage } from "./messaging.js";
+import {
+  listConversations,
+  listThread,
+  processSend,
+  promoteScheduled,
+  sendGroup,
+  sendMessage,
+} from "./messaging.js";
 import { closeRedis, openUserEvents } from "./redis.js";
 import { messages, optOuts, settings, sims, users, devices } from "./schema.js";
 
@@ -181,6 +188,10 @@ describe("paced messaging", () => {
     const thread = await listThread(token, sent.conversationId);
     expect(thread.messages.some((message) => message.status === "sent")).toBe(true);
     expect(thread.messages.some((message) => message.status === "received")).toBe(true);
+    const inbox = await listConversations(token, {});
+    const listed = inbox.conversations.find((item) => item.id === sent.conversationId);
+    expect(listed?.preview).toBe("reply from the line");
+    expect(listed?.unread).toBe(1);
 
     const key = randomUUID();
     const first = await sendMessage(token, {

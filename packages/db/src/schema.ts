@@ -194,6 +194,7 @@ export const devices = pgTable(
     appVersion: text("app_version"),
     model: text("model"),
     androidSdk: integer("android_sdk"),
+    notifyEmail: text("notify_email"),
     lastHeartbeatAt: tz("last_heartbeat_at"),
     battery: smallint("battery"),
     charging: boolean("charging"),
@@ -353,6 +354,29 @@ export const users = pgTable(
     index("users_role_status").on(table.role, table.status),
     check("users_admin_no_sim", sql`${table.role} <> 'admin' OR ${table.simId} IS NULL`),
     check("users_username_shape", sql`${table.username} ~ '^[a-z0-9._-]{3,40}$'`),
+  ],
+);
+
+export const userLines = pgTable(
+  "user_lines",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    simId: uuid("sim_id")
+      .notNull()
+      .references(() => sims.id),
+    position: smallint("position").notNull(),
+    dailyCap: integer("daily_cap").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("user_lines_sim_unique").on(table.simId),
+    uniqueIndex("user_lines_user_position").on(table.userId, table.position),
+    check("user_lines_position", sql`${table.position} >= 1 AND ${table.position} <= 4`),
+    check("user_lines_cap", sql`${table.dailyCap} >= 1 AND ${table.dailyCap} <= 100000`),
   ],
 );
 
@@ -588,6 +612,7 @@ export const messages = pgTable(
     queuedAt: tz("queued_at"),
     dispatchedAt: tz("dispatched_at"),
     leaseExpiresAt: tz("lease_expires_at"),
+    shortcutHandedAt: tz("shortcut_handed_at"),
     sentAt: tz("sent_at"),
     deliveredAt: tz("delivered_at"),
     failedAt: tz("failed_at"),

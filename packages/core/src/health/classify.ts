@@ -63,6 +63,7 @@ const permanent = new Set([
   "RESULT_RIL_CANCELLED",
   "RESULT_NO_DEFAULT_SMS_APP",
   "delivery_failed",
+  "SHORTCUT_FAILED",
 ]);
 
 export function classifyFailure(name: string, serviceState: string | null = null): FailureClass {

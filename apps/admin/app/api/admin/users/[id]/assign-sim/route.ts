@@ -1,5 +1,5 @@
 import { apiData, assignSim, loadEnv } from "@gchopro/core";
-import { assignUserSim } from "@gchopro/db";
+import { assignUserLines, assignUserSim } from "@gchopro/db";
 import { z } from "zod";
 import { adminActor } from "@/lib/actor";
 import { caught, guardCsrf, readJson } from "@/lib/http";
@@ -19,6 +19,7 @@ export async function POST(
     const actor = await adminActor(request);
     const params = paramsSchema.parse(await context.params);
     const body = await readJson(request, assignSim);
+    if ("lines" in body) return apiData(await assignUserLines(actor, params.id, body.lines));
     return apiData(await assignUserSim(actor, params.id, body.simId));
   } catch (error) {
     return caught(error);

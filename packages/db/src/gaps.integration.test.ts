@@ -6,7 +6,14 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { uuidv7 } from "uuidv7";
-import { createUser, freeSims, tickSubscriptions } from "./account-service.js";
+import {
+  assignUserLines,
+  createUser,
+  disableUser,
+  disableUserSubscription,
+  freeSims,
+  tickSubscriptions,
+} from "./account-service.js";
 import { verifyAuditChain } from "./audit.js";
 import { clearCaps } from "./caps.js";
 import { closeDb, getDb } from "./client.js";
@@ -944,5 +951,109 @@ describe("acceptance gaps", () => {
         .set({ value: NONE_TRANSLATION })
         .where(eq(settings.key, "translation"));
     }
+  }, 60_000);
+
+  it("revokes sessions when a user, a subscription, or the assigned line is removed", async () => {
+    const closed = await openDesk({
+      prefix: "du",
+      adminIp: "203.0.113.180",
+      deviceIp: "203.0.113.181",
+      portalIp: "203.0.113.182",
+      name: "Disable rack",
+      sims: [{ subscriptionId: 9513, slotIndex: 0, number: "+923009950181" }],
+    });
+    if (closed.userId === null) throw new Error("user missing");
+    await disableUser(closed.actor, closed.userId, "closed");
+    const disabledSessions = await closed.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, closed.userId));
+    expect(disabledSessions.some((row) => row.revokeReason === "user_disabled")).toBe(true);
+
+    const ended = await openDesk({
+      prefix: "ds",
+      adminIp: "203.0.113.183",
+      deviceIp: "203.0.113.184",
+      portalIp: "203.0.113.185",
+      name: "Subscription rack",
+      sims: [{ subscriptionId: 9514, slotIndex: 0, number: "+923009950184" }],
+    });
+    if (ended.userId === null) throw new Error("user missing");
+    const plans = await ended.db
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.userId, ended.userId));
+    const plan = plans[0];
+    if (plan === undefined) throw new Error("subscription missing");
+    await disableUserSubscription(ended.actor, plan.id, "ended");
+    const endedSessions = await ended.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, ended.userId));
+    expect(endedSessions.some((row) => row.revokeReason === "subscription_inactive")).toBe(true);
+
+    const dropped = await openDesk({
+      prefix: "ua",
+      adminIp: "203.0.113.186",
+      deviceIp: "203.0.113.187",
+      portalIp: "203.0.113.188",
+      name: "Unassign rack",
+      sims: [{ subscriptionId: 9515, slotIndex: 0, number: "+923009950187" }],
+    });
+    if (dropped.userId === null) throw new Error("user missing");
+    await assignUserLines(dropped.actor, dropped.userId, []);
+    const droppedSessions = await dropped.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, dropped.userId));
+    expect(droppedSessions.some((row) => row.revokeReason === "sim_unassigned")).toBe(true);
+  }, 60_000);
+
+  it("moves the next send to the second number and routes that number's inbox", async () => {
+    const desk = await openDesk({
+      prefix: "sw",
+      adminIp: "203.0.113.190",
+      deviceIp: "203.0.113.191",
+      portalIp: "203.0.113.192",
+      name: "Switch rack",
+      sims: [
+        { subscriptionId: 9520, slotIndex: 0, number: "+923009950201" },
+        { subscriptionId: 9521, slotIndex: 1, number: "+923009950202" },
+      ],
+    });
+    if (desk.userId === null || desk.portalToken === null) throw new Error("user missing");
+    const simRows = await desk.db.select().from(sims).where(eq(sims.deviceId, desk.deviceId));
+    const firstLine = simRows.find((sim) => sim.id === desk.simIds[0]);
+    const secondLine = simRows.find((sim) => sim.id !== desk.simIds[0]);
+    if (firstLine === undefined || secondLine === undefined) throw new Error("lines missing");
+    await assignUserLines(desk.actor, desk.userId, [
+      { simId: firstLine.id, dailyCap: 1 },
+      { simId: secondLine.id, dailyCap: 2 },
+    ]);
+    const token = requiredPortal(desk.portalToken);
+    await sendMessage(token, { to: "+923009950210", body: "first number" });
+    await sendMessage(token, { to: "+923009950211", body: "second number" });
+    const outbound = await desk.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.userId, desk.userId), eq(messages.direction, "out")));
+    expect(outbound.find((row) => row.simId === firstLine.id)).toBeDefined();
+    expect(outbound.find((row) => row.simId === secondLine.id)).toBeDefined();
+    const inbound = await ingestInbox(desk.deviceId, [
+      {
+        providerId: "second-line-in",
+        subscriptionId: secondLine.subscriptionId,
+        address: "+923009950212",
+        body: "on the second number",
+        receivedAt: new Date().toISOString(),
+      },
+    ]);
+    expect(inbound.inserted).toBe(1);
+    const received = await desk.db
+      .select()
+      .from(messages)
+      .where(eq(messages.providerId, "second-line-in"));
+    expect(received[0]?.userId).toBe(desk.userId);
+    expect(received[0]?.simId).toBe(secondLine.id);
   }, 60_000);
 });

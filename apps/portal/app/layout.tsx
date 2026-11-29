@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { POLICY_TEXT } from "@gchopro/core";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font/google";
 import { currentLocale, themeClass } from "@/lib/copy";
 import { LocaleProvider } from "@/lib/locale";
@@ -22,8 +21,17 @@ export const metadata = {
   title: "GChoPro",
   robots: { index: false, follow: false },
   manifest: "/manifest.webmanifest",
-  themeColor: "#1C1915",
 };
+
+export async function generateViewport() {
+  const theme = await themeClass();
+  return {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover" as const,
+    themeColor: theme === "dark" ? "#1C1915" : "#F4F0E6",
+  };
+}
 
 // The CSP nonce is per request, so the document cannot be cached from the build.
 export const dynamic = "force-dynamic";
@@ -41,9 +49,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           {children}
           <InstallPortal />
         </LocaleProvider>
-        <footer className="max-w-3xl px-6 py-6 font-body text-sm leading-6 text-ink/60">
-          {POLICY_TEXT}
-        </footer>
       </body>
     </html>
   );

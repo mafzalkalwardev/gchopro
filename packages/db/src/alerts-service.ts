@@ -3,6 +3,8 @@ import {
   batteryLowOpen,
   batteryLowResolved,
   deviceOfflineDecision,
+  IPHONE_WAKE_SUBJECT,
+  IPHONE_WAKE_TEXT,
   loadEnv,
   renotifyDue,
   settingSchemas,
@@ -13,7 +15,7 @@ import { uuidv7 } from "uuidv7";
 import { getDb } from "./client.js";
 import { readHealth } from "./device-shared.js";
 import { requireReady } from "./login.js";
-import { alerts, devices, messageTranslations, settings } from "./schema.js";
+import { alerts, devices, messageTranslations, messages, settings } from "./schema.js";
 
 export type AlertTransport = {
   email: (input: { to: string[]; subject: string; text: string }) => Promise<void>;
@@ -118,12 +120,14 @@ async function syncOneDevice(
     lastHeartbeatAt: Date | null;
     battery: number | null;
     charging: boolean | null;
+    notifyEmail?: string | null;
   },
   now: Date,
   offlineAfterSeconds: number,
   batteryLowPercent: number,
 ): Promise<void> {
   if (device.status === "retired") return;
+  if (device.notifyEmail) return;
   const offline = deviceOfflineDecision({
     lastHeartbeatAt: device.lastHeartbeatAt,
     now,
@@ -197,6 +201,41 @@ export async function sweepDeviceAlerts(now = new Date()): Promise<void> {
   for (const device of rows) {
     await syncOneDevice(device, now, health.offline_after_seconds, health.battery_low_percent);
   }
+}
+
+export async function sendShortcutWake(to: string): Promise<"sent" | "skipped"> {
+  const env = loadEnv();
+  if (env.SMTP_HOST === undefined || env.SMTP_FROM === undefined) return "skipped";
+  const nodemailer = (await import("nodemailer")) as {
+    createTransport: (options: object) => {
+      sendMail: (mail: object) => Promise<unknown>;
+    };
+  };
+  const transport = nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port: env.SMTP_PORT ?? 587,
+    auth:
+      env.SMTP_USER === undefined ? undefined : { user: env.SMTP_USER, pass: env.SMTP_PASS ?? "" },
+  });
+  await transport.sendMail({
+    from: env.SMTP_FROM,
+    to,
+    subject: IPHONE_WAKE_SUBJECT,
+    text: IPHONE_WAKE_TEXT,
+  });
+  return "sent";
+}
+
+export async function wakeShortcut(messageId: string): Promise<"sent" | "skipped"> {
+  const rows = await getDb()
+    .select({ email: devices.notifyEmail })
+    .from(messages)
+    .innerJoin(devices, eq(devices.id, messages.deviceId))
+    .where(eq(messages.id, messageId))
+    .limit(1);
+  const email = rows[0]?.email;
+  if (email === null || email === undefined) return "skipped";
+  return sendShortcutWake(email);
 }
 
 export async function defaultAlertTransport(): Promise<AlertTransport> {

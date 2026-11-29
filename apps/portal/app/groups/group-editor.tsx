@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState, type FormEvent } from "react";
+import { screenCopy } from "@gchopro/core/i18n";
+import { useLocale } from "@/lib/locale";
 
 export function GroupEditor({ contacts }: { contacts: { id: string; name: string }[] }) {
+  const locale = useLocale();
   const [error, setError] = useState("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -22,7 +22,7 @@ export function GroupEditor({ contacts }: { contacts: { id: string; name: string
       }),
     });
     if (!response.ok) {
-      setError("The group was not saved.");
+      setError(screenCopy(locale, "group_not_saved"));
       return;
     }
     window.location.reload();
@@ -33,7 +33,7 @@ export function GroupEditor({ contacts }: { contacts: { id: string; name: string
       <input
         className="border border-ink/20 bg-paper px-3 py-2"
         name="name"
-        placeholder="Group name"
+        placeholder={screenCopy(locale, "group_name")}
         required
       />
       <fieldset className="grid gap-2 font-body text-sm">
@@ -48,7 +48,7 @@ export function GroupEditor({ contacts }: { contacts: { id: string; name: string
       <button className="w-fit border border-ink px-4 py-2 font-body" type="submit">
         Save group
       </button>
-      {error.length > 0 ? <p className="text-signal">{error}</p> : null}
+      {error.length > 0 ? <p className="notice">{error}</p> : null}
     </form>
   );
 }

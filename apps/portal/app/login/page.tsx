@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { SAFE_TEXT } from "@gchopro/core";
 import { endedBecause } from "@/lib/ended-because";
+import { screenText } from "@/lib/copy";
 import LoginScreen from "./login-screen";
 
 function notice(reason: string): string {
@@ -33,5 +34,6 @@ export default async function LoginPage({
     const link = new URLSearchParams({ username, password });
     redirect(`/api/portal/auth/login?${link.toString()}`);
   }
-  return <LoginScreen notice={notice(first(query.reason))} />;
+  const title = await screenText("portal_login");
+  return <LoginScreen title={title} notice={notice(first(query.reason))} />;
 }

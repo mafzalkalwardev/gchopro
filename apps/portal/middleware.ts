@@ -20,7 +20,7 @@ export function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const gateway = host === gatewayHost && gatewayHost.length > 0;
   const portal = host === portalHost && portalHost.length > 0;
-  if (gateway && !path.startsWith("/api/devices"))
+  if (gateway && !path.startsWith("/api/devices") && !path.startsWith("/api/iphone"))
     return new NextResponse("Not found", { status: 404 });
   if (!gateway && !portal) return new NextResponse("Not found", { status: 404 });
   const nonce = newNonce();

@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState, type FormEvent } from "react";
 
 export function NoticeForm() {
   const [message, setMessage] = useState("");
@@ -81,7 +78,7 @@ export function NoticeForm() {
       <button className="bg-ink px-3 py-2 font-body text-paper" type="submit">
         Publish notice
       </button>
-      {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+      {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
     </form>
   );
 }

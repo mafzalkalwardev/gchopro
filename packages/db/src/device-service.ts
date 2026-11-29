@@ -55,6 +55,7 @@ import {
   settings,
   simEvents,
   sims,
+  userLines,
   users,
 } from "./schema.js";
 import { forgetSessions, publishRevoked, revokeAllSessions } from "./sessions.js";
@@ -140,11 +141,15 @@ async function enterSuspension(tx: Tx, simId: string, deviceId: string, requestI
     .from(sims)
     .where(eq(sims.id, simId))
     .limit(1);
-  const owners = await tx
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.simId, simId))
+  const linked = await tx
+    .select({ id: userLines.userId })
+    .from(userLines)
+    .where(eq(userLines.simId, simId))
     .limit(1);
+  const owners =
+    linked.length > 0
+      ? linked
+      : await tx.select({ id: users.id }).from(users).where(eq(users.simId, simId)).limit(1);
   const dedupeKey = `sim_suspected_suspended:${simId}`;
   const open = await tx
     .select({ id: alerts.id })
@@ -374,6 +379,62 @@ export async function createPairing(admin: AdminActor, name?: string) {
   };
 }
 
+export async function createIphoneGateway(admin: AdminActor, name: string, email: string) {
+  const now = new Date();
+  const deviceId = uuidv7();
+  const simId = uuidv7();
+  const token = newDeviceToken();
+  const notifyEmail = email.trim().toLowerCase();
+  const db = getDb();
+  const policyId = await defaultPolicyId(db);
+  const base = cryptoEnv().gatewayUrl.replace(/\/$/, "");
+  await db.transaction(async (tx) => {
+    await tx.insert(devices).values({
+      id: deviceId,
+      name,
+      status: "active",
+      tokenHash: tokenHash(token),
+      tokenRotatedAt: now,
+      protocolVersion: PROTOCOL_VERSION,
+      slotsOnDevice: 1,
+      appVersion: "shortcut",
+      model: "iPhone",
+      notifyEmail,
+    });
+    await tx.insert(sims).values({
+      id: simId,
+      deviceId,
+      slotIndex: 0,
+      subscriptionId: 0,
+      isEmbedded: true,
+      displayName: "eSIM",
+      activeOnDevice: true,
+      health: "active",
+      healthChangedAt: now,
+      rateLimitPolicyId: policyId,
+    });
+    await appendAudit(
+      tx,
+      actor(admin),
+      "device.iphone_created",
+      { type: "device", id: deviceId },
+      null,
+      {
+        name,
+        simId,
+      },
+    );
+  });
+  return {
+    deviceId,
+    simId,
+    token,
+    email: notifyEmail,
+    nextUrl: `${base}/api/iphone/next`,
+    reportUrl: `${base}/api/iphone/report`,
+  };
+}
+
 export async function registerDevice(input: {
   code: string;
   name: string;
@@ -461,6 +522,19 @@ export async function registerDevice(input: {
     pollIntervalMs: POLL_INTERVAL_MS,
     heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
   };
+}
+
+export async function authenticateIphone(token: string) {
+  const rows = await getDb()
+    .select()
+    .from(devices)
+    .where(eq(devices.tokenHash, tokenHash(token)))
+    .limit(1);
+  const row = rows[0];
+  if (row === undefined || row.status !== "active" || row.paused || row.notifyEmail === null) {
+    throw new AppError(401, "device_revoked", SAFE_TEXT.device_revoked);
+  }
+  return row;
 }
 
 export async function authenticateDevice(deviceId: string, token: string, now = new Date()) {
@@ -579,6 +653,12 @@ export async function reportSims(device: DeviceRow, body: SimReportBody) {
       .update(devices)
       .set({ slotsOnDevice: body.slotsOnDevice })
       .where(eq(devices.id, device.id));
+    // Release slot claims before writing the reported lines. A removed SIM
+    // can still hold the slot a new line needs, and two live lines can swap.
+    await tx
+      .update(sims)
+      .set({ activeOnDevice: false })
+      .where(and(eq(sims.deviceId, device.id), eq(sims.activeOnDevice, true)));
     const apply = async (row: SimRow, report: ReportedSimInput, activeOnDevice: boolean) => {
       const keepAdminNumber = row.numberSource === "admin" && blank(report.number) === null;
       const phone = keepAdminNumber
@@ -767,6 +847,7 @@ export async function retireDevice(admin: AdminActor, deviceId: string) {
   const simRows = await db.select().from(sims).where(eq(sims.deviceId, deviceId));
   const simIds = simRows.map((row) => row.id);
   const revokedSessionIds: string[] = [];
+  const revokedUserIds: string[] = [];
   const assigned =
     simIds.length === 0
       ? []
@@ -788,7 +869,18 @@ export async function retireDevice(admin: AdminActor, deviceId: string) {
         .update(sims)
         .set({ health: "retired", activeOnDevice: false, retiredAt: now, pausedByAdmin: false })
         .where(inArray(sims.id, simIds));
+      await tx.delete(userLines).where(inArray(userLines.simId, simIds));
       await tx.update(users).set({ simId: null }).where(inArray(users.simId, simIds));
+      for (const user of assigned) {
+        const rest = await tx
+          .select({ simId: userLines.simId, position: userLines.position })
+          .from(userLines)
+          .where(eq(userLines.userId, user.id));
+        const next = [...rest].sort((left, right) => left.position - right.position)[0];
+        if (next !== undefined) {
+          await tx.update(users).set({ simId: next.simId }).where(eq(users.id, user.id));
+        }
+      }
       await tx
         .update(messages)
         .set({ status: "cancelled" })
@@ -798,13 +890,20 @@ export async function retireDevice(admin: AdminActor, deviceId: string) {
       sims: simIds,
     });
     for (const user of assigned) {
+      const rest = await tx
+        .select({ simId: userLines.simId })
+        .from(userLines)
+        .where(eq(userLines.userId, user.id))
+        .limit(1);
+      if (rest.length > 0) continue;
       const ids = await revokeAllSessions(tx, { userId: user.id, reason: "sim_unassigned", now });
       revokedSessionIds.push(...ids);
+      revokedUserIds.push(user.id);
     }
   });
   await forgetSessions(revokedSessionIds);
-  for (const user of assigned) {
-    await publishRevoked(user.id, "sim_unassigned");
+  for (const userId of revokedUserIds) {
+    await publishRevoked(userId, "sim_unassigned");
   }
   return deviceSnapshot(deviceId);
 }
@@ -927,9 +1026,15 @@ export async function listSims(filter: { health?: string; deviceId?: string; ass
     .from(messages)
     .where(and(inArray(messages.status, ["sent", "delivered"]), gte(messages.sentAt, start)));
   const devicesById = new Map(deviceRows.map((row) => [row.id, row]));
-  const usersBySim = new Map(
-    userRows.filter((row) => row.simId !== null).map((row) => [row.simId, row]),
-  );
+  const usersBySim = new Map<string, { id: string; username: string }>();
+  for (const row of userRows) {
+    if (row.simId !== null) usersBySim.set(row.simId, row);
+  }
+  const links = await db
+    .select({ simId: userLines.simId, id: users.id, username: users.username })
+    .from(userLines)
+    .innerJoin(users, eq(users.id, userLines.userId));
+  for (const link of links) usersBySim.set(link.simId, link);
   return simRows
     .filter((sim) => {
       if (filter.deviceId !== undefined && sim.deviceId !== filter.deviceId) return false;
@@ -1255,6 +1360,8 @@ export async function capacity() {
     .from(users)
     .where(and(eq(users.role, "user"), eq(users.status, "active"), isNull(users.deletedAt)));
   const assigned = new Set(userRows.filter((row) => row.simId !== null).map((row) => row.simId));
+  const links = await db.select({ simId: userLines.simId }).from(userLines);
+  for (const link of links) assigned.add(link.simId);
   const devicesOut = deviceRows.map((device) => {
     const active = simRows.filter(
       (sim) => sim.deviceId === device.id && sim.retiredAt === null && sim.activeOnDevice,

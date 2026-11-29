@@ -15,8 +15,11 @@ import {
   reminderDue,
   resumeEndsAt,
   settingSchemas,
+  shiftDay,
+  startOfZonedDay,
   statusAtCreate,
   tickTransition,
+  zonedDay,
   type ExtendSubscriptionBody,
   type NoticeCreate,
   type PaymentCreate,
@@ -24,9 +27,10 @@ import {
   type UserCreate,
   type UserPatch,
 } from "@gchopro/core";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { appendAudit, type Actor } from "./audit.js";
+import { readCaps } from "./caps.js";
 import { getDb, type Db } from "./client.js";
 import { openSeal, type AdminActor } from "./device-shared.js";
 import {
@@ -47,6 +51,7 @@ import {
   settings,
   sims,
   subscriptions,
+  userLines,
   users,
 } from "./schema.js";
 
@@ -79,6 +84,14 @@ export type UserDTO = {
     phoneNumber: string | null;
     health: string;
   } | null;
+  lines: {
+    simId: string;
+    position: number;
+    dailyCap: number;
+    sentToday: number;
+    carrierName: string | null;
+    phoneNumber: string | null;
+  }[];
   subscription: SubscriptionDTO | null;
   policyId: string | null;
   userLanguage: "zh" | "en";
@@ -234,6 +247,7 @@ async function userDto(db: Query, userId: string): Promise<UserDTO> {
             phoneNumber: openSeal(`sims.phone_number_enc.${sim.id}`, sim.phoneNumberEnc),
             health: sim.health,
           },
+    lines: await assignedLines(db, user.id, sim, user.timezone),
     subscription: current === undefined ? null : subscriptionDto(current),
     policyId: user.rateLimitPolicyId,
     userLanguage: user.userLanguage,
@@ -255,10 +269,89 @@ async function requirePortalUser(db: Query, userId: string) {
   return user;
 }
 
+async function sentOnLine(
+  db: Query,
+  userId: string,
+  simId: string,
+  timeZone: string,
+  now: Date,
+): Promise<number> {
+  const day = zonedDay(now, timeZone);
+  const start = startOfZonedDay(day, timeZone);
+  const end = startOfZonedDay(shiftDay(day, 1), timeZone);
+  const rows = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.simId, simId),
+        eq(messages.direction, "out"),
+        gte(messages.createdAt, start),
+        lt(messages.createdAt, end),
+        notInArray(messages.status, ["cancelled", "blocked"]),
+      ),
+    );
+  return Number(rows[0]?.total ?? 0);
+}
+
+async function assignedLines(
+  db: Query,
+  userId: string,
+  primary: typeof sims.$inferSelect | null,
+  timeZone: string,
+) {
+  const rows = await db
+    .select()
+    .from(userLines)
+    .where(eq(userLines.userId, userId))
+    .orderBy(userLines.position);
+  const simIds = rows.map((row) => row.simId);
+  const simRows =
+    simIds.length === 0 ? [] : await db.select().from(sims).where(inArray(sims.id, simIds));
+  const byId = new Map(simRows.map((row) => [row.id, row]));
+  const now = new Date();
+  if (rows.length > 0) {
+    return Promise.all(
+      rows.map(async (row) => {
+        const sim = byId.get(row.simId);
+        return {
+          simId: row.simId,
+          position: row.position,
+          dailyCap: row.dailyCap,
+          sentToday: await sentOnLine(db, userId, row.simId, timeZone, now),
+          carrierName: sim?.carrierName ?? null,
+          phoneNumber:
+            sim === undefined
+              ? null
+              : openSeal(`sims.phone_number_enc.${sim.id}`, sim.phoneNumberEnc),
+        };
+      }),
+    );
+  }
+  if (primary === null) return [];
+  return [
+    {
+      simId: primary.id,
+      position: 1,
+      dailyCap: 300,
+      sentToday: await sentOnLine(db, userId, primary.id, timeZone, now),
+      carrierName: primary.carrierName,
+      phoneNumber: openSeal(`sims.phone_number_enc.${primary.id}`, primary.phoneNumberEnc),
+    },
+  ];
+}
+
 async function requireSim(db: Query, simId: string) {
   const rows = await db.select().from(sims).where(eq(sims.id, simId)).limit(1);
   const sim = rows[0];
   if (sim === undefined || sim.retiredAt !== null) throw conflict();
+  const linked = await db
+    .select({ id: userLines.userId })
+    .from(userLines)
+    .where(eq(userLines.simId, simId))
+    .limit(1);
+  if (linked[0] !== undefined) return { sim, ownerId: linked[0].id };
   const owners = await db
     .select({ id: users.id })
     .from(users)
@@ -419,6 +512,15 @@ export async function createUser(
         ipAllowlist: input.ipAllowlist && input.ipAllowlist.length > 0 ? input.ipAllowlist : null,
         createdBy: actor.userId,
       });
+      if (input.simId) {
+        await tx.insert(userLines).values({
+          id: uuidv7(),
+          userId: id,
+          simId: input.simId,
+          position: 1,
+          dailyCap: 300,
+        });
+      }
       await appendAudit(tx, actorOf(actor), "user.created", { type: "user", id }, null, {
         username: input.username,
         simId: input.simId ?? null,
@@ -465,6 +567,7 @@ export async function getUser(userId: string): Promise<
     .from(sessions)
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
   const subRows = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId));
+  const counts = await readCaps("u", userId);
   return {
     ...dto,
     sessions: sessionRows
@@ -478,7 +581,12 @@ export async function getUser(userId: string): Promise<
         lastSeenAt: row.lastSeenAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       })),
-    usage: { minute: 0, hour: 0, day: 0, segmentsDay: 0 },
+    usage: {
+      minute: counts.minute,
+      hour: counts.hour,
+      day: counts.day,
+      segmentsDay: counts.segments,
+    },
     subscriptions: subRows.map(subscriptionDto),
     payments: await listPayments({ userId }),
   };
@@ -619,22 +727,64 @@ export async function assignUserSim(
   userId: string,
   simId: string | null,
 ): Promise<UserDTO> {
+  if (simId === null) return assignUserLines(actor, userId, []);
+  const existing = await getDb()
+    .select({ dailyCap: userLines.dailyCap })
+    .from(userLines)
+    .where(eq(userLines.simId, simId))
+    .limit(1);
+  return assignUserLines(actor, userId, [{ simId, dailyCap: existing[0]?.dailyCap ?? 300 }]);
+}
+
+export async function assignUserLines(
+  actor: AdminActor,
+  userId: string,
+  lines: { simId: string; dailyCap: number }[],
+): Promise<UserDTO> {
+  if (lines.length > 4) throw invalid();
+  const seen = new Set<string>();
+  for (const line of lines) {
+    if (seen.has(line.simId)) throw invalid();
+    seen.add(line.simId);
+    if (!Number.isInteger(line.dailyCap) || line.dailyCap < 1 || line.dailyCap > 100_000) {
+      throw invalid();
+    }
+  }
   const db = getDb();
   const user = await requirePortalUser(db, userId);
-  if (user.simId === simId) return userDto(db, user.id);
-  if (simId !== null) {
-    const { ownerId } = await requireSim(db, simId);
+  for (const line of lines) {
+    const { ownerId } = await requireSim(db, line.simId);
     if (ownerId !== null && ownerId !== user.id) throw conflict();
   }
   const now = new Date();
   const previous = user.simId;
+  const primary = lines[0]?.simId ?? null;
+  const current = await db
+    .select({ simId: userLines.simId })
+    .from(userLines)
+    .where(eq(userLines.userId, user.id));
+  const nextIds = new Set(lines.map((line) => line.simId));
+  const removed = new Set(current.map((row) => row.simId).filter((simId) => !nextIds.has(simId)));
+  if (previous !== null && !nextIds.has(previous)) removed.add(previous);
   const ids = await db.transaction(async (tx) => {
-    await tx.update(users).set({ simId }).where(eq(users.id, user.id));
-    let revoked: string[] = [];
-    if (previous !== null) {
-      await cancelSimMessages(tx, user.id, previous);
-      revoked = await revokeAllSessions(tx, { userId: user.id, reason: "sim_unassigned", now });
+    await tx.delete(userLines).where(eq(userLines.userId, user.id));
+    if (lines.length > 0) {
+      await tx.insert(userLines).values(
+        lines.map((line, index) => ({
+          id: uuidv7(),
+          userId: user.id,
+          simId: line.simId,
+          position: index + 1,
+          dailyCap: line.dailyCap,
+        })),
+      );
     }
+    await tx.update(users).set({ simId: primary }).where(eq(users.id, user.id));
+    for (const simId of removed) await cancelSimMessages(tx, user.id, simId);
+    const revoked =
+      previous !== null && previous !== primary
+        ? await revokeAllSessions(tx, { userId: user.id, reason: "sim_unassigned", now })
+        : [];
     await appendAudit(
       tx,
       actorOf(actor),
@@ -643,12 +793,15 @@ export async function assignUserSim(
       null,
       {
         from: previous,
-        to: simId,
+        to: primary,
+        lines: lines.map((line) => ({ simId: line.simId, dailyCap: line.dailyCap })),
       },
     );
     return revoked;
   });
-  if (previous !== null) await release([{ userId: user.id, reason: "sim_unassigned", ids }]);
+  if (previous !== null && previous !== primary) {
+    await release([{ userId: user.id, reason: "sim_unassigned", ids }]);
+  }
   return userDto(db, user.id);
 }
 
@@ -1110,7 +1263,9 @@ export async function freeSims(): Promise<
     .select({ simId: users.simId })
     .from(users)
     .where(and(eq(users.role, "user"), isNull(users.deletedAt)));
+  const linked = await db.select({ simId: userLines.simId }).from(userLines);
   const taken = new Set(owners.map((row) => row.simId).filter((id) => id !== null));
+  for (const row of linked) taken.add(row.simId);
   return simRows
     .filter((sim) => sim.health === "active" && sim.activeOnDevice && !taken.has(sim.id))
     .map((sim) => ({

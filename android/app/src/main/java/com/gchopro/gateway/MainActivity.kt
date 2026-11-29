@@ -2,6 +2,7 @@ package com.gchopro.gateway
 
 import android.Manifest
 import android.app.Activity
+import android.app.role.RoleManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -49,6 +50,17 @@ class MainActivity : Activity() {
                 }
             }.start()
         }
+        findViewById<Button>(R.id.calls).setOnClickListener {
+            requestPermissions()
+            if (Build.VERSION.SDK_INT >= 29) {
+                val role = getSystemService(RoleManager::class.java)
+                if (role != null && !role.isRoleHeld(RoleManager.ROLE_DIALER)) {
+                    startActivity(role.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+                } else {
+                    status.text = "Calls are allowed on this phone."
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -72,6 +84,7 @@ class MainActivity : Activity() {
             Manifest.permission.READ_SMS,
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_PHONE_NUMBERS,
+            Manifest.permission.CALL_PHONE,
         )
         if (Build.VERSION.SDK_INT >= 33) needed.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }

@@ -1,15 +1,12 @@
 "use client";
 
+import { csrf } from "@/lib/csrf";
+
 import { FormEvent, useState, useSyncExternalStore } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
 import { useLocale } from "@/lib/locale";
 import { Mark } from "../mark";
-import { LanguageSwitch, ThemeSwitch } from "../preferences";
-
-function csrfToken(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row === undefined ? "" : decodeURIComponent(row.slice("__Host-gcho_csrf=".length));
-}
+import { ThemeSwitch } from "../preferences";
 
 function useHydrated(): boolean {
   return useSyncExternalStore(
@@ -19,7 +16,7 @@ function useHydrated(): boolean {
   );
 }
 
-export default function LoginScreen({ notice }: { notice: string }) {
+export default function LoginScreen({ title, notice }: { title: string; notice: string }) {
   const locale = useLocale();
   const [message, setMessage] = useState("");
   const hydrated = useHydrated();
@@ -29,7 +26,7 @@ export default function LoginScreen({ notice }: { notice: string }) {
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/portal/auth/login", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken() },
+      headers: { "content-type": "application/json", "x-csrf-token": csrf() },
       body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
     });
     const body = (await response.json()) as {
@@ -37,7 +34,7 @@ export default function LoginScreen({ notice }: { notice: string }) {
       data?: { mustChangePassword: boolean };
     };
     if (!response.ok) {
-      setMessage(body.message ?? "Sign-in failed.");
+      setMessage(body.message ?? screenCopy(locale, "action_failed"));
       return;
     }
     window.location.assign(body.data?.mustChangePassword ? "/password" : "/");
@@ -50,8 +47,7 @@ export default function LoginScreen({ notice }: { notice: string }) {
           <Mark />
           GChoPro
         </p>
-        <h1 className="mt-2 font-display text-4xl">{screenCopy(locale, "portal_login")}</h1>
-        <LanguageSwitch action="/api/portal/locale" next="/login" />
+        <h1 className="mt-2 font-display text-4xl">{title}</h1>
         <ThemeSwitch action="/api/portal/theme" next="/login" />
         {notice.length > 0 ? <p className="mt-4 font-body text-sm">{notice}</p> : null}
         <form
@@ -62,7 +58,7 @@ export default function LoginScreen({ notice }: { notice: string }) {
           onSubmit={onSubmit}
         >
           <label className="grid gap-1 font-body text-sm">
-            Username
+            {screenCopy(locale, "username")}
             <input
               className="w-full border border-ink bg-paper px-3"
               name="username"
@@ -71,7 +67,7 @@ export default function LoginScreen({ notice }: { notice: string }) {
             />
           </label>
           <label className="grid gap-1 font-body text-sm">
-            Password
+            {screenCopy(locale, "password_label")}
             <input
               className="w-full border border-ink bg-paper px-3"
               name="password"
@@ -81,9 +77,9 @@ export default function LoginScreen({ notice }: { notice: string }) {
             />
           </label>
           <button className="mt-1 w-full bg-ink font-body text-paper" type="submit">
-            Sign in
+            {screenCopy(locale, "sign_in")}
           </button>
-          {message.length > 0 ? <p className="font-body text-sm text-signal">{message}</p> : null}
+          {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
         </form>
       </section>
     </main>

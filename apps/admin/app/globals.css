@@ -55,6 +55,10 @@ body.console button.bg-ink {
   color: #fff;
 }
 
+html.dark body.console button.bg-ink {
+  color: #202124;
+}
+
 body.console .console-top {
   position: fixed;
   top: 0;
@@ -230,7 +234,60 @@ body.console > footer {
 
 @media (max-width: 767px) {
   body.console .rail {
-    position: static;
+    display: none;
+  }
+
+  body.console[data-menu="open"] .rail {
+    display: grid;
+    position: fixed;
+    z-index: 45;
+    top: 4rem;
+    bottom: 0;
+    left: 0;
+    width: min(16rem, calc(100vw - 3rem));
+    overflow: auto;
+    background: var(--gw-nav);
+  }
+
+  body.console main section {
+    overflow-x: visible;
+  }
+
+  body.console table.stack {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+  }
+
+  body.console table.stack thead {
+    display: none;
+  }
+
+  body.console table.stack tbody,
+  body.console table.stack tr,
+  body.console table.stack td {
+    display: block;
     width: auto;
+  }
+
+  body.console table.stack tr {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: var(--gw-bar);
+    border: 1px solid var(--gw-line);
+    border-radius: 8px;
+  }
+
+  body.console table.stack td {
+    padding: 0.35rem 0;
+  }
+
+  body.console table.stack td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--gw-muted);
+    font-size: 0.75rem;
   }
 }

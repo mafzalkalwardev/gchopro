@@ -26,7 +26,7 @@ Pacing keeps each SIM inside carrier fair-use limits. It is not a way to disguis
 
 ## TLS
 
-Production TLS is Caddy's automatic HTTPS, with HSTS and a 2 MB request body cap. A public SSL Labs grade is an operator scan after DNS is live. This repository does not record one.
+Production TLS is Nginx with Certbot certificates and TLS 1.2 and 1.3. The app sends one `Strict-Transport-Security` header (`max-age=63072000; includeSubDomains; preload`). Nginx does not add a second one. The request body cap is 2 MB. The compose Caddy service is not the public listener. SSL Labs graded `gchopro.induswebagency.com` on 2026-11-29. The grade is recorded in `docs/RUNBOOK.md`.
 
 ## Supply chain
 

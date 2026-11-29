@@ -5,7 +5,7 @@ import {
   classifyFailure,
   type StatusReport,
 } from "@gchopro/core";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Db } from "./client.js";
 import { getDb } from "./client.js";
@@ -14,7 +14,17 @@ import { noteSendOutcome } from "./device-service.js";
 import { requeueSameSim } from "./messaging.js";
 import { publishUser } from "./redis.js";
 import { indexPhone, normalizePhone, openSeal, readRegion, seal } from "./device-shared.js";
-import { alerts, conversations, messagePartReports, messages, sims, users } from "./schema.js";
+import {
+  alerts,
+  conversations,
+  devices,
+  messagePartReports,
+  messages,
+  sims,
+  userLines,
+  users,
+} from "./schema.js";
+import { saveMessageMedia } from "./media-store.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -68,6 +78,104 @@ export async function pendingWork(deviceId: string) {
     });
   }
   return { messages: chosen, pollAgainMs: 3000 };
+}
+
+const SHORTCUT_LEASE_MS = 120_000;
+
+export async function claimIphoneNext(deviceId: string, now = new Date()) {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        id: messages.id,
+        body: messages.wireBodyEnc,
+        conversationId: messages.conversationId,
+        simId: messages.simId,
+      })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.deviceId, deviceId),
+          eq(messages.status, "dispatched"),
+          gt(messages.leaseExpiresAt, now),
+          isNull(messages.shortcutHandedAt),
+        ),
+      )
+      .orderBy(asc(messages.dispatchedAt))
+      .limit(1);
+    const row = rows[0];
+    if (row === undefined) return { id: null, address: "", body: "" };
+    const conversation = await tx
+      .select({ enc: conversations.peerNumberEnc })
+      .from(conversations)
+      .where(eq(conversations.id, row.conversationId))
+      .limit(1);
+    const address = openSeal(
+      `conversations.peer_number_enc.${row.conversationId}`,
+      conversation[0]?.enc ?? null,
+    );
+    const body = openSeal(`messages.wire_body_enc.${row.id}`, row.body);
+    if (address === null || address.length === 0 || body === null) {
+      await tx
+        .update(messages)
+        .set({
+          status: "failed",
+          failedAt: now,
+          failureName: "SHORTCUT_FAILED",
+          failureClass: "permanent",
+        })
+        .where(eq(messages.id, row.id));
+      return { id: null, address: "", body: "" };
+    }
+    const handed = await tx
+      .update(messages)
+      .set({
+        shortcutHandedAt: now,
+        leaseExpiresAt: new Date(now.getTime() + SHORTCUT_LEASE_MS),
+      })
+      .where(and(eq(messages.id, row.id), isNull(messages.shortcutHandedAt)))
+      .returning({ id: messages.id });
+    if (handed.length === 0) return { id: null, address: "", body: "" };
+    await tx.update(devices).set({ lastHeartbeatAt: now }).where(eq(devices.id, deviceId));
+    return { id: row.id, address, body };
+  });
+}
+
+export async function reportIphone(
+  deviceId: string,
+  id: string,
+  result: "sent" | "failed",
+  now = new Date(),
+) {
+  const rows = await getDb()
+    .select({ simId: messages.simId, status: messages.status, deviceId: messages.deviceId })
+    .from(messages)
+    .where(eq(messages.id, id))
+    .limit(1);
+  const message = rows[0];
+  if (message === undefined || message.deviceId !== deviceId) {
+    throw new AppError(404, "not_found", SAFE_TEXT.not_found);
+  }
+  if (message.status === "sent" || message.status === "delivered") {
+    return { ok: true, status: message.status };
+  }
+  const simRows = await getDb()
+    .select({ subscriptionId: sims.subscriptionId })
+    .from(sims)
+    .where(eq(sims.id, message.simId))
+    .limit(1);
+  const subscriptionId = simRows[0]?.subscriptionId ?? 0;
+  return applyStatusReports(deviceId, [
+    {
+      id,
+      event: result,
+      partIndex: 0,
+      partCount: 1,
+      subscriptionId,
+      resultName: result === "sent" ? "SHORTCUT_SENT" : "SHORTCUT_FAILED",
+      at: now.toISOString(),
+    },
+  ]);
 }
 
 async function partCounts(tx: Tx, messageId: string) {
@@ -193,6 +301,8 @@ export async function ingestInbox(
     subscriptionId: number;
     address: string;
     body: string;
+    mediaType?: string;
+    media?: string;
     receivedAt: string;
   }[],
 ) {
@@ -202,6 +312,7 @@ export async function ingestInbox(
   let duplicates = 0;
   let unroutable = 0;
   const received: { userId: string; messageId: string }[] = [];
+  const pictures: { messageId: string; media: string }[] = [];
   await db.transaction(async (tx) => {
     for (const row of rows) {
       const existing = await tx
@@ -219,10 +330,20 @@ export async function ingestInbox(
         .where(and(eq(sims.deviceId, deviceId), eq(sims.subscriptionId, row.subscriptionId)))
         .limit(1);
       const sim = simRows[0];
+      const linked =
+        sim === undefined
+          ? []
+          : await tx
+              .select({ id: userLines.userId })
+              .from(userLines)
+              .where(eq(userLines.simId, sim.id))
+              .limit(1);
       const owners =
         sim === undefined
           ? []
-          : await tx.select({ id: users.id }).from(users).where(eq(users.simId, sim.id)).limit(1);
+          : linked.length > 0
+            ? linked
+            : await tx.select({ id: users.id }).from(users).where(eq(users.simId, sim.id)).limit(1);
       const owner = owners[0];
       let e164: string;
       try {
@@ -255,6 +376,7 @@ export async function ingestInbox(
         .from(conversations)
         .where(and(eq(conversations.userId, owner.id), eq(conversations.peerNumberHash, peerHash)))
         .limit(1);
+      const preview = (row.body.trim().length > 0 ? row.body : "Picture").slice(0, 80);
       const now = new Date(row.receivedAt);
       let conversationId = conversationRows[0]?.id;
       if (conversationId === undefined) {
@@ -266,10 +388,7 @@ export async function ingestInbox(
           peerNumberEnc: seal(`conversations.peer_number_enc.${conversationId}`, e164),
           peerNumberHash: peerHash,
           lastMessageAt: now,
-          lastPreviewEnc: seal(
-            `conversations.last_preview_enc.${conversationId}`,
-            row.body.slice(0, 80),
-          ),
+          lastPreviewEnc: seal(`conversations.last_preview_enc.${conversationId}`, preview),
           unreadCount: 1,
         });
       } else {
@@ -277,6 +396,7 @@ export async function ingestInbox(
           .update(conversations)
           .set({
             lastMessageAt: now,
+            lastPreviewEnc: seal(`conversations.last_preview_enc.${conversationId}`, preview),
             unreadCount: (conversationRows[0]?.unreadCount ?? 0) + 1,
           })
           .where(eq(conversations.id, conversationId));
@@ -295,6 +415,9 @@ export async function ingestInbox(
         receivedAt: now,
         providerId: row.providerId,
       });
+      if (row.mediaType === "image/jpeg" && row.media) {
+        pictures.push({ messageId, media: row.media });
+      }
       await tx.update(sims).set({ lastReceiveAt: now }).where(eq(sims.id, sim.id));
       await handleInboundKeywords(tx, {
         body: row.body,
@@ -310,6 +433,9 @@ export async function ingestInbox(
       received.push({ userId: owner.id, messageId });
     }
   });
+  for (const picture of pictures) {
+    await saveMessageMedia(picture.messageId, "image/jpeg", picture.media);
+  }
   for (const item of received) {
     await publishUser(item.userId, { type: "message.received", messageId: item.messageId });
   }

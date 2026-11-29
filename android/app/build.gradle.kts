@@ -3,10 +3,23 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val keystorePath = System.getenv("GCHOPRO_KEYSTORE")
-val keystorePassword = System.getenv("GCHOPRO_KEYSTORE_PASSWORD")
-val releaseAlias = System.getenv("GCHOPRO_KEY_ALIAS")
-val releasePassword = System.getenv("GCHOPRO_KEY_PASSWORD")
+val keystoreProps = java.util.Properties()
+val keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.inputStream().use { keystoreProps.load(it) }
+}
+
+fun signingValue(envName: String, propName: String): String? {
+    val fromEnv = System.getenv(envName)
+    if (!fromEnv.isNullOrBlank()) return fromEnv
+    val fromFile = keystoreProps.getProperty(propName)
+    return if (fromFile.isNullOrBlank()) null else fromFile
+}
+
+val keystorePath = signingValue("GCHOPRO_KEYSTORE", "storeFile")
+val keystorePassword = signingValue("GCHOPRO_KEYSTORE_PASSWORD", "storePassword")
+val releaseAlias = signingValue("GCHOPRO_KEY_ALIAS", "keyAlias")
+val releasePassword = signingValue("GCHOPRO_KEY_PASSWORD", "keyPassword")
 
 android {
     namespace = "com.gchopro.gateway"
@@ -16,8 +29,8 @@ android {
         applicationId = "com.gchopro.gateway"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = 2
+        versionName = "2.1.0"
     }
 
     signingConfigs {

@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState, type FormEvent } from "react";
 
 type Pairing = { deviceId: string; code: string; expiresAt: string; gatewayUrl: string };
 
@@ -45,7 +42,7 @@ export function PairForm() {
       <button className="mt-4 bg-ink px-4 py-2 font-body text-paper" type="submit">
         Create pairing code
       </button>
-      {error ? <p className="mt-3 text-signal">{error}</p> : null}
+      {error ? <p className="mt-3 notice">{error}</p> : null}
       {pairing ? (
         <div className="mt-4 font-mono text-sm">
           <p className="text-2xl tracking-[0.3em]">{pairing.code}</p>

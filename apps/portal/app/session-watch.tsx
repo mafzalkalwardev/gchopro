@@ -13,12 +13,23 @@ export function SessionWatch() {
     let refreshTimer = 0;
     const refresh = () => {
       window.clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => router.refresh(), 200);
+      refreshTimer = window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent("gcho-live"));
+        if (!document.querySelector("[data-live]")) router.refresh();
+      }, 200);
     };
     const follow = window.setInterval(() => {
+      if (document.hidden) return;
       if (document.querySelector("[data-pending='true']")) refresh();
     }, 2000);
-    source.onopen = () => setState("open");
+    source.onopen = () => {
+      setState("open");
+      document.documentElement.dataset.sse = "open";
+    };
+    source.onerror = () => {
+      setState("closed");
+      delete document.documentElement.dataset.sse;
+    };
     source.addEventListener("message.status", refresh);
     source.addEventListener("message.received", () => {
       refresh();
@@ -55,6 +66,7 @@ export function SessionWatch() {
     return () => {
       window.clearInterval(follow);
       window.clearTimeout(refreshTimer);
+      delete document.documentElement.dataset.sse;
       source.close();
     };
   }, [router]);

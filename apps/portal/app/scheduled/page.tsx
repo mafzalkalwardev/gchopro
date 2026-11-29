@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { screenText } from "@/lib/copy";
 import { COOKIE } from "@gchopro/core";
 import { listPortalNotices, listScheduled } from "@gchopro/db";
-import { CancelButton } from "../composer";
+import { CancelButton } from "../message-actions";
 import { SessionWatch } from "../session-watch";
 import { PortalNav, requirePortal } from "@/lib/gate";
 
@@ -16,7 +16,7 @@ export default async function ScheduledPage() {
   const rows = await listScheduled(token);
   return (
     <main className="min-h-screen bg-paper px-6 py-10 text-ink">
-      <PortalNav unread={unread} username={session.username} userId={session.userId} />
+      <PortalNav unread={unread} username={session.username} />
 
       <h1 className="mt-3 font-display text-4xl">{await screenText("scheduled")}</h1>
       <SessionWatch />

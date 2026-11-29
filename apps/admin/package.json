@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@gchopro/config": "workspace:*",
+    "@gchopro/ui": "workspace:*",
     "@gchopro/core": "workspace:*",
     "@gchopro/db": "workspace:*",
     "next": "^15.5.6",

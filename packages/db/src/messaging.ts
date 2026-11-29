@@ -2,11 +2,13 @@ import {
   AppError,
   SAFE_TEXT,
   applySignature,
+  chooseSendingLine,
   contentBlocked,
   countSegments,
   csvLine,
   effectiveStatus,
   evaluateGate,
+  lineRoom,
   gapSeconds,
   isTooLong,
   renderTemplate,
@@ -15,15 +17,33 @@ import {
   settingSchemas,
   stricterPolicy,
   windowState,
+  shiftDay,
+  startOfZonedDay,
   type CapCounts,
   type CapLimits,
   type GateDecision,
   type GroupSendBody,
+  type LineCandidate,
   type PolicyNumbers,
   type SegmentCount,
   type SendBody,
+  zonedDay,
 } from "@gchopro/core";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { commitCaps, readCaps } from "./caps.js";
 import { getDb } from "./client.js";
@@ -60,6 +80,7 @@ import {
   sims,
   subscriptions,
   templates,
+  userLines,
   users,
 } from "./schema.js";
 import type { SessionRecord } from "./sessions.js";
@@ -97,6 +118,8 @@ export type MessageView = {
   attempts: number;
   simId: string;
   createdAt: string;
+  sentAt: string | null;
+  receivedAt: string | null;
 };
 
 function reject(status: number, code: keyof typeof SAFE_TEXT): never {
@@ -142,7 +165,24 @@ function viewOf(row: MessageRow): MessageView {
     attempts: row.attempts,
     simId: row.simId,
     createdAt: row.createdAt.toISOString(),
+    sentAt: row.sentAt?.toISOString() ?? null,
+    receivedAt: row.receivedAt?.toISOString() ?? null,
   };
+}
+
+async function contactBook(userId: string) {
+  const rows = await getDb().select().from(contacts).where(eq(contacts.userId, userId));
+  return new Map(
+    rows.map((row) => [
+      row.numberHash,
+      {
+        id: row.id,
+        name: openSeal(`contacts.name_enc.${row.id}`, row.nameEnc) ?? "",
+        note: row.consentNote,
+        consentSource: row.consentSource,
+      },
+    ]),
+  );
 }
 
 function asPolicy(row: PolicyRow | null): PolicyNumbers {
@@ -235,18 +275,103 @@ async function optedOut(hash: string, userId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-async function lineOf(userId: string) {
+function lineState(
+  sim: {
+    retiredAt: Date | null;
+    pausedByAdmin: boolean;
+    health: string;
+    activeOnDevice: boolean;
+  } | null,
+): LineCandidate["state"] {
+  if (sim === null || sim.retiredAt !== null) return "off";
+  if (sim.pausedByAdmin || sim.health === "suspected_suspended") return "blocked";
+  if (!sim.activeOnDevice || sim.health !== "active") return "off";
+  return "ready";
+}
+
+async function sentOnDay(
+  userId: string,
+  simId: string,
+  timeZone: string,
+  now: Date,
+): Promise<number> {
+  const day = zonedDay(now, timeZone);
+  const start = startOfZonedDay(day, timeZone);
+  const end = startOfZonedDay(shiftDay(day, 1), timeZone);
+  const rows = await getDb()
+    .select({ total: sql<number>`count(*)::int` })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.simId, simId),
+        eq(messages.direction, "out"),
+        gte(messages.createdAt, start),
+        lt(messages.createdAt, end),
+        notInArray(messages.status, ["cancelled", "blocked"]),
+      ),
+    );
+  return Number(rows[0]?.total ?? 0);
+}
+
+async function chooseLine(userId: string, reserved: Map<string, number>) {
   const db = getDb();
   const userRows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const user = userRows[0];
-  if (user === undefined || user.simId === null) reject(422, "line_unavailable");
-  const simRows = await db.select().from(sims).where(eq(sims.id, user.simId)).limit(1);
-  const sim = simRows[0];
-  if (sim === undefined || sim.retiredAt !== null) reject(422, "line_unavailable");
-  const deviceRows = await db.select().from(devices).where(eq(devices.id, sim.deviceId)).limit(1);
-  const device = deviceRows[0];
-  if (device === undefined) reject(422, "line_unavailable");
-  return { user, sim, device };
+  if (user === undefined) reject(422, "line_unavailable");
+  const stored = await db
+    .select()
+    .from(userLines)
+    .where(eq(userLines.userId, user.id))
+    .orderBy(asc(userLines.position));
+  if (stored.length === 0) {
+    if (user.simId === null) reject(422, "line_unavailable");
+    const simRows = await db.select().from(sims).where(eq(sims.id, user.simId)).limit(1);
+    const sim = simRows[0];
+    if (sim === undefined || sim.retiredAt !== null) reject(422, "line_unavailable");
+    const deviceRows = await db.select().from(devices).where(eq(devices.id, sim.deviceId)).limit(1);
+    const device = deviceRows[0];
+    if (device === undefined) reject(422, "line_unavailable");
+    if (!sim.activeOnDevice || sim.health !== "active" || sim.pausedByAdmin) {
+      reject(422, "line_unavailable");
+    }
+    return { user, sim, device, usesLineCap: false as const, choices: [] as LineCandidate[] };
+  }
+  const now = new Date();
+  const choices: (LineCandidate & {
+    sim: typeof sims.$inferSelect | null;
+    device: typeof devices.$inferSelect | null;
+  })[] = [];
+  for (const row of stored) {
+    const simRows = await db.select().from(sims).where(eq(sims.id, row.simId)).limit(1);
+    const sim = simRows[0] ?? null;
+    const deviceRows =
+      sim === null
+        ? []
+        : await db.select().from(devices).where(eq(devices.id, sim.deviceId)).limit(1);
+    const device = deviceRows[0] ?? null;
+    const sent = sim === null ? 0 : await sentOnDay(user.id, sim.id, user.timezone, now);
+    const state = lineState(sim);
+    choices.push({
+      position: row.position,
+      dailyCap: row.dailyCap,
+      sentToday: sent + (sim === null ? 0 : (reserved.get(sim.id) ?? 0)),
+      state: state === "ready" && device === null ? "off" : state,
+      sim,
+      device,
+    });
+  }
+  const decision = chooseSendingLine(choices);
+  if (!decision.ok) reject(422, decision.error);
+  const picked = choices.find((choice) => choice.position === decision.position);
+  if (picked?.sim == null || picked.device == null) reject(422, "line_unavailable");
+  return {
+    user,
+    sim: picked.sim,
+    device: picked.device,
+    usesLineCap: true as const,
+    choices,
+  };
 }
 
 async function composeText(
@@ -345,9 +470,7 @@ export async function sendMessage(token: string | undefined, input: SendBody) {
   if (prior)
     return { message: prior, conversationId: prior.conversationId, preview: previewFrom(prior) };
   if (await killSwitchOn(getDb())) reject(422, "kill_switch");
-  const { user, sim, device } = await lineOf(session.userId);
-  if (!sim.activeOnDevice || sim.health !== "active" || sim.pausedByAdmin)
-    reject(422, "line_unavailable");
+  const { user, sim, device, usesLineCap } = await chooseLine(session.userId, new Map());
   const pending = await translationPending(user);
   const prepared = await composeText(session.userId, input, { sign: !pending });
   const peer = normalizePhone(input.to, await readRegion(getDb()));
@@ -362,10 +485,12 @@ export async function sendMessage(token: string | undefined, input: SendBody) {
   });
   if (!window.open && policy.overLimitAction === "reject") reject(422, "outside_window");
   const counts = await readCaps("u", user.id);
-  if (
-    overLimit(counts, limitsOf(policy), prepared.counted.segments) &&
-    policy.overLimitAction === "reject"
-  ) {
+  const limits = limitsOf(policy);
+  if (usesLineCap) {
+    limits.perDay = 1_000_000;
+    limits.segmentsPerDay = 1_000_000;
+  }
+  if (overLimit(counts, limits, prepared.counted.segments) && policy.overLimitAction === "reject") {
     reject(422, "limit_reached");
   }
   const rules = settingSchemas.content_rules.safeParse(await rawSetting("content_rules"));
@@ -438,7 +563,7 @@ async function placeMessage(input: {
         .limit(1);
       const conversation = existing[0];
       const conversationId = conversation?.id ?? uuidv7();
-      const preview = input.text.slice(0, 80);
+      const preview = input.groupSendId === null ? input.text.slice(0, 80) : "";
       if (conversation === undefined) {
         await tx.insert(conversations).values({
           id: conversationId,
@@ -449,10 +574,11 @@ async function placeMessage(input: {
           lastMessageAt: now,
           lastPreviewEnc: seal(`conversations.last_preview_enc.${conversationId}`, preview),
         });
-      } else {
+      } else if (input.groupSendId === null) {
         await tx
           .update(conversations)
           .set({
+            simId: input.simId,
             lastMessageAt: now,
             lastPreviewEnc: seal(`conversations.last_preview_enc.${conversationId}`, preview),
           })
@@ -551,14 +677,17 @@ export async function sendGroup(token: string | undefined, input: GroupSendBody)
     if (groupId) return groupProgress(token, groupId);
   }
   if (await killSwitchOn(getDb())) reject(422, "kill_switch");
-  const { user, sim, device } = await lineOf(session.userId);
-  if (!sim.activeOnDevice || sim.health !== "active" || sim.pausedByAdmin)
-    reject(422, "line_unavailable");
+  const reserved = new Map<string, number>();
+  const firstLine = await chooseLine(session.userId, reserved);
+  const { user } = firstLine;
   const pending = await translationPending(user);
   const prepared = await composeText(session.userId, input, { sign: !pending });
   const policy = asPolicy(await policyRow(user.rateLimitPolicyId));
   const unique = [...new Set(await groupNumbers(session.userId, input))];
   if (unique.length > policy.maxGroupRecipients) reject(422, "limit_reached");
+  if (firstLine.usesLineCap && unique.length > lineRoom(firstLine.choices)) {
+    reject(422, "limit_reached");
+  }
   const region = await readRegion(getDb());
   const when = input.scheduledFor === undefined ? null : new Date(input.scheduledFor);
   const scheduled = when !== null && when.getTime() > Date.now();
@@ -581,11 +710,13 @@ export async function sendGroup(token: string | undefined, input: GroupSendBody)
     const hash = indexPhone(peer);
     const blocked = await optedOut(hash, user.id);
     if (blocked) blockedCount += 1;
+    const chosen = await chooseLine(session.userId, reserved);
+    if (!blocked) reserved.set(chosen.sim.id, (reserved.get(chosen.sim.id) ?? 0) + 1);
     await placeMessage({
       messageId: uuidv7(),
       userId: user.id,
-      simId: sim.id,
-      deviceId: device.id,
+      simId: chosen.sim.id,
+      deviceId: chosen.device.id,
       peer,
       hash,
       text: prepared.text,
@@ -672,18 +803,25 @@ export async function listConversations(
   const tag = query.tag ?? "";
   if (tag.length > 0) chosen = chosen.filter((row) => row.tags.includes(tag));
   const needle = query.q?.trim().toLowerCase() ?? "";
+  const book = await contactBook(session.userId);
   const items = chosen
-    .map((row) => ({
-      id: row.id,
-      peer: openSeal(`conversations.peer_number_enc.${row.id}`, row.peerNumberEnc) ?? "",
-      preview: openSeal(`conversations.last_preview_enc.${row.id}`, row.lastPreviewEnc) ?? "",
-      unread: row.unreadCount,
-      archived: row.archived,
-      tags: row.tags,
-      lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
-    }))
+    .map((row) => {
+      const saved = book.get(row.peerNumberHash);
+      return {
+        id: row.id,
+        peer: openSeal(`conversations.peer_number_enc.${row.id}`, row.peerNumberEnc) ?? "",
+        name: saved?.name && saved.name.length > 0 ? saved.name : null,
+        preview: openSeal(`conversations.last_preview_enc.${row.id}`, row.lastPreviewEnc) ?? "",
+        unread: row.unreadCount,
+        archived: row.archived,
+        tags: row.tags,
+        lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
+      };
+    })
     .filter(
-      (row) => needle.length === 0 || `${row.peer} ${row.preview}`.toLowerCase().includes(needle),
+      (row) =>
+        needle.length === 0 ||
+        `${row.name ?? ""} ${row.peer} ${row.preview}`.toLowerCase().includes(needle),
     );
   return { conversations: items };
 }
@@ -697,11 +835,13 @@ export async function listThread(token: string | undefined, id: string) {
   const thread = await getDb()
     .select()
     .from(messages)
-    .where(eq(messages.conversationId, id))
+    .where(and(eq(messages.conversationId, id), isNull(messages.groupSendId)))
     .orderBy(asc(messages.createdAt));
+  const saved = (await contactBook(session.userId)).get(conversation.peerNumberHash) ?? null;
   return {
     id,
     peer: openSeal(`conversations.peer_number_enc.${id}`, conversation.peerNumberEnc) ?? "",
+    contact: saved,
     archived: conversation.archived,
     tags: conversation.tags,
     optedOut: await optedOut(conversation.peerNumberHash, session.userId),
@@ -852,8 +992,9 @@ export async function processSend(
     : "expired";
   const health = await readHealth(db);
   const online =
-    device.lastHeartbeatAt !== null &&
-    now.getTime() - device.lastHeartbeatAt.getTime() <= health.offline_after_seconds * 1000;
+    device.notifyEmail !== null ||
+    (device.lastHeartbeatAt !== null &&
+      now.getTime() - device.lastHeartbeatAt.getTime() <= health.offline_after_seconds * 1000);
   const floorParsed = settingSchemas.min_gap_floor_seconds.safeParse(
     await rawSetting("min_gap_floor_seconds"),
   );
@@ -878,6 +1019,17 @@ export async function processSend(
   const limits = message.isRetest
     ? { perMinute: 1_000_000, perHour: 1_000_000, perDay: 1_000_000, segmentsPerDay: 1_000_000 }
     : limitsOf(policy);
+  if (!message.isRetest) {
+    const owned = await db
+      .select({ dailyCap: userLines.dailyCap })
+      .from(userLines)
+      .where(eq(userLines.simId, sim.id))
+      .limit(1);
+    if (owned[0] !== undefined) {
+      limits.perDay = 1_000_000;
+      limits.segmentsPerDay = 1_000_000;
+    }
+  }
   let decision = evaluateGate({
     now,
     killSwitch: await killSwitchOn(db),
@@ -1133,6 +1285,7 @@ export async function requeueSameSim(
         failedAt: null,
         failureClass: null,
         failureName: null,
+        shortcutHandedAt: null,
       })
       .where(eq(messages.id, messageId));
     const simRows = await tx

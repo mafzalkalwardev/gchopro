@@ -1,5 +1,6 @@
 import { AppError, COOKIE, apiData, loadEnv, sendBody } from "@gchopro/core";
-import { sendMessage } from "@gchopro/db";
+import { saveMessageMedia, sendMessage } from "@gchopro/db";
+import { z } from "zod";
 import { allowFormPost, caught, formRedirect, guardCsrf, readJson, tokenFrom } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -23,8 +24,19 @@ export async function POST(request: Request): Promise<Response> {
     const denied = formPost ? await allowFormPost(request, host) : await guardCsrf(request, host);
     if (denied) return denied;
     if (!formPost) {
-      const body = await readJson(request, sendBody);
-      return apiData(await sendMessage(await tokenFrom(COOKIE.portal), body), 201);
+      const body = await readJson(
+        request,
+        sendBody.extend({
+          mediaType: z.literal("image/jpeg").optional(),
+          media: z.string().max(800_000).optional(),
+        }),
+        900_000,
+      );
+      const sent = await sendMessage(await tokenFrom(COOKIE.portal), body);
+      if (body.mediaType === "image/jpeg" && body.media) {
+        await saveMessageMedia(sent.message.id, body.mediaType, body.media);
+      }
+      return apiData(sent, 201);
     }
     const form = await request.formData();
     const parsed = sendBody.safeParse({ to: form.get("to"), body: form.get("body") });

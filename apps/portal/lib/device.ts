@@ -1,5 +1,5 @@
 import { AppError, SAFE_TEXT, apiFromError, hostnameOf, loadEnv } from "@gchopro/core";
-import { authenticateDevice, consumeLimit } from "@gchopro/db";
+import { authenticateDevice, authenticateIphone, consumeLimit } from "@gchopro/db";
 import type { ZodType } from "zod";
 import { readJson } from "@/lib/http";
 
@@ -47,6 +47,24 @@ export async function withDevice(
   }
 }
 
-export async function readDeviceJson<T>(request: Request, schema: ZodType<T>): Promise<T> {
-  return readJson(request, schema);
+export async function readDeviceJson<T>(
+  request: Request,
+  schema: ZodType<T>,
+  maxLength = 65_536,
+): Promise<T> {
+  return readJson(request, schema, maxLength);
+}
+
+export async function withIphone(
+  request: Request,
+  run: (deviceId: string) => Promise<unknown>,
+): Promise<Response> {
+  try {
+    assertGateway(request);
+    const device = await authenticateIphone(bearer(request));
+    await consumeLimit("deviceApi", device.id);
+    return Response.json(await run(device.id));
+  } catch (error) {
+    return apiFromError(error);
+  }
 }

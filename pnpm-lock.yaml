@@ -50,6 +50,9 @@ importers:
       '@gchopro/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@gchopro/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       next:
         specifier: ^15.5.6
         version: 15.5.29(@playwright/test@1.65.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -102,6 +105,9 @@ importers:
       '@gchopro/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@gchopro/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       next:
         specifier: ^15.5.6
         version: 15.5.29(@playwright/test@1.65.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -291,10 +297,29 @@ importers:
         version: 4.1.12(@types/node@22.20.7)(vite@8.3.8(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/ui:
+    dependencies:
+      '@gchopro/core':
+        specifier: workspace:*
+        version: link:../core
+      next:
+        specifier: ^15.5.6
+        version: 15.5.29(@playwright/test@1.65.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
     devDependencies:
       '@gchopro/config':
         specifier: workspace:*
         version: link:../config
+      '@types/react':
+        specifier: ^19.2.6
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.3.0(@types/react@19.3.3)
       eslint:
         specifier: ^9.39.1
         version: 9.39.5(jiti@2.7.0)

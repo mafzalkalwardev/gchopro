@@ -58,5 +58,12 @@
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:text="Pair" />
+
+        <Button
+            android:id="@+id/calls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="Allow calls" />
     </LinearLayout>
 </ScrollView>

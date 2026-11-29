@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { csrf } from "@/lib/csrf";
 
-function csrf(): string {
-  const row = document.cookie.split("; ").find((part) => part.startsWith("__Host-gcho_csrf="));
-  return row ? decodeURIComponent(row.slice("__Host-gcho_csrf=".length)) : "";
-}
+import { useState, type FormEvent } from "react";
 
 export function PolicyForm() {
   const [error, setError] = useState("");
@@ -114,7 +111,7 @@ export function PolicyForm() {
       <button className="w-fit border border-ink px-4 py-2 font-body" type="submit">
         Save policy
       </button>
-      {error.length > 0 ? <p className="text-signal">{error}</p> : null}
+      {error.length > 0 ? <p className="notice">{error}</p> : null}
     </form>
   );
 }
