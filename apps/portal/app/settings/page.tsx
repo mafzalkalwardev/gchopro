@@ -1,6 +1,7 @@
 import { listPortalNotices } from "@gchopro/db";
 import { screenText } from "@/lib/copy";
 import { PortalNav, requirePortal } from "@/lib/gate";
+import { SignOut } from "../sign-out";
 import { NotifyToggles, ThemeSwitch } from "../preferences";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,7 @@ export default async function SettingsPage() {
         )}
         <ThemeSwitch action="/api/portal/theme" next="/settings" />
         <NotifyToggles />
+        <SignOut className="inline-flex min-h-11 items-center font-body text-sm" />
       </div>
     </main>
   );

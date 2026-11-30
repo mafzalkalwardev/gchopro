@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { screenText } from "@/lib/copy";
+import { SignOut } from "../sign-out";
 import { redirect } from "next/navigation";
 import { COOKIE } from "@gchopro/core";
 import { isSessionRecord, readSession, sessionStep } from "@gchopro/db";
@@ -20,6 +21,7 @@ export default async function InactivePage() {
         <p className="font-mono text-sm">GChoPro</p>
         <h1 className="mt-2 font-display text-4xl">{await screenText("inactive")}</h1>
         <p className="mt-4 font-body">This account cannot send. Contact your administrator.</p>
+        <SignOut className="mt-4 inline-flex min-h-11 items-center font-body text-sm" />
       </section>
     </main>
   );

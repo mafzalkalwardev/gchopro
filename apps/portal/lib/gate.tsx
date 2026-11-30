@@ -4,6 +4,7 @@ import { COOKIE } from "@gchopro/core";
 import { isSessionRecord, readSession, sessionStep, type SessionRecord } from "@gchopro/db";
 import { DeskMenu } from "@/app/desk-menu";
 import { Mark } from "@/app/mark";
+import { SignOut } from "@/app/sign-out";
 import { screenText } from "@/lib/copy";
 import { RailLinks } from "@/lib/rail";
 
@@ -47,6 +48,7 @@ export async function PortalNav({ unread, username }: { unread: number; username
           <p data-testid="signed-in" className="px-3 font-body text-sm">
             {username}
           </p>
+          <SignOut />
         </div>
       </aside>
     </>

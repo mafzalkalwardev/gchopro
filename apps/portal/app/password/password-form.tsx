@@ -1,6 +1,7 @@
 "use client";
 
 import { csrf } from "@/lib/csrf";
+import { SignOut } from "../sign-out";
 
 import { FormEvent, useState } from "react";
 import { screenCopy } from "@gchopro/core/i18n";
@@ -62,6 +63,7 @@ export default function PasswordForm({ title, notice }: { title: string; notice:
           </button>
           {message.length > 0 ? <p className="font-body text-sm notice">{message}</p> : null}
         </form>
+        <SignOut className="mt-4 inline-flex min-h-11 items-center font-body text-sm" />
       </section>
     </main>
   );

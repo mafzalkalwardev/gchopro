@@ -1,5 +1,6 @@
 import { SAFE_TEXT } from "@gchopro/core";
 import { screenText } from "@/lib/copy";
+import { SignOut } from "../sign-out";
 
 const TERMS =
   "Messages may only be sent to recipients who have consented or have an existing relationship with the sender. Purchased or scraped lists are prohibited. Recipients can reply STOP or 退订 to opt out at any time. Operation must comply with local telecommunications regulations (for example the Pakistan Telecommunication Authority where applicable) and the terms of service of each carrier.";
@@ -29,6 +30,7 @@ export default async function AupPage({
           </button>
         </form>
         {text.length > 0 ? <p className="mt-3 font-body text-sm notice">{text}</p> : null}
+        <SignOut className="mt-4 inline-flex min-h-11 items-center font-body text-sm" />
       </section>
     </main>
   );
