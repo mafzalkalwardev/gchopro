@@ -129,8 +129,11 @@ export {
 } from "./device/reconcile.js";
 export { aggregateReport, testNumberAllowed, type AggregatedStatus } from "./device/reports.js";
 export {
+  chooseReplyLine,
   chooseSendingLine,
+  freshCeiling,
   lineRoom,
+  REPLY_RESERVE,
   type LineCandidate,
   type LineChoice,
   type LineState,

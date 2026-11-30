@@ -74,9 +74,10 @@ export function UserActions({
         }}
       >
         <p className="font-body text-sm">
-          Assign up to four numbers in send order. Messages go out on the first number until its
-          daily cap, then the next number. An off number is skipped. A paused or suspended number
-          stops sending.
+          Assign up to four numbers in send order. A new chat uses the first number until 5 messages
+          remain, then the next number. Those 5 stay available so a reply in that chat still goes
+          out on the same number. Incoming texts on an earlier number still show up. An off number
+          is skipped. A paused or suspended number stops sending.
         </p>
         {[0, 1, 2, 3].map((index) => (
           <div key={index} className="mt-3 grid gap-2">

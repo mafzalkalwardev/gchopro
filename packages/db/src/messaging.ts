@@ -2,6 +2,7 @@ import {
   AppError,
   SAFE_TEXT,
   applySignature,
+  chooseReplyLine,
   chooseSendingLine,
   contentBlocked,
   countSegments,
@@ -314,7 +315,7 @@ async function sentOnDay(
   return Number(rows[0]?.total ?? 0);
 }
 
-async function chooseLine(userId: string, reserved: Map<string, number>) {
+async function chooseLine(userId: string, reserved: Map<string, number>, stickToSimId?: string) {
   const db = getDb();
   const userRows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const user = userRows[0];
@@ -360,6 +361,23 @@ async function chooseLine(userId: string, reserved: Map<string, number>) {
       sim,
       device,
     });
+  }
+  const stuck =
+    stickToSimId === undefined
+      ? undefined
+      : choices.find((choice) => choice.sim?.id === stickToSimId);
+  if (stickToSimId !== undefined) {
+    if (stuck === undefined) reject(422, "line_unavailable");
+    const reply = chooseReplyLine(stuck);
+    if (!reply.ok) reject(422, reply.error);
+    if (stuck.sim == null || stuck.device == null) reject(422, "line_unavailable");
+    return {
+      user,
+      sim: stuck.sim,
+      device: stuck.device,
+      usesLineCap: true as const,
+      choices,
+    };
   }
   const decision = chooseSendingLine(choices);
   if (!decision.ok) reject(422, decision.error);
@@ -470,11 +488,20 @@ export async function sendMessage(token: string | undefined, input: SendBody) {
   if (prior)
     return { message: prior, conversationId: prior.conversationId, preview: previewFrom(prior) };
   if (await killSwitchOn(getDb())) reject(422, "kill_switch");
-  const { user, sim, device, usesLineCap } = await chooseLine(session.userId, new Map());
-  const pending = await translationPending(user);
-  const prepared = await composeText(session.userId, input, { sign: !pending });
   const peer = normalizePhone(input.to, await readRegion(getDb()));
   const hash = indexPhone(peer);
+  const existingChat = await getDb()
+    .select({ simId: conversations.simId })
+    .from(conversations)
+    .where(and(eq(conversations.userId, session.userId), eq(conversations.peerNumberHash, hash)))
+    .limit(1);
+  const { user, sim, device, usesLineCap } = await chooseLine(
+    session.userId,
+    new Map(),
+    existingChat[0]?.simId,
+  );
+  const pending = await translationPending(user);
+  const prepared = await composeText(session.userId, input, { sign: !pending });
   if (await optedOut(hash, user.id)) reject(422, "opted_out");
   const policy = asPolicy(await policyRow(user.rateLimitPolicyId));
   const window = windowState(new Date(), {
@@ -563,12 +590,14 @@ async function placeMessage(input: {
         .limit(1);
       const conversation = existing[0];
       const conversationId = conversation?.id ?? uuidv7();
+      const boundSimId =
+        input.groupSendId === null && conversation !== undefined ? conversation.simId : input.simId;
       const preview = input.groupSendId === null ? input.text.slice(0, 80) : "";
       if (conversation === undefined) {
         await tx.insert(conversations).values({
           id: conversationId,
           userId: input.userId,
-          simId: input.simId,
+          simId: boundSimId,
           peerNumberEnc: seal(`conversations.peer_number_enc.${conversationId}`, input.peer),
           peerNumberHash: input.hash,
           lastMessageAt: now,
@@ -578,7 +607,6 @@ async function placeMessage(input: {
         await tx
           .update(conversations)
           .set({
-            simId: input.simId,
             lastMessageAt: now,
             lastPreviewEnc: seal(`conversations.last_preview_enc.${conversationId}`, preview),
           })
@@ -588,7 +616,7 @@ async function placeMessage(input: {
         id: input.messageId,
         conversationId,
         userId: input.userId,
-        simId: input.simId,
+        simId: boundSimId,
         deviceId: input.deviceId,
         direction: "out",
         peerNumberHash: input.hash,
