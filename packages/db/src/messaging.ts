@@ -495,11 +495,7 @@ export async function sendMessage(token: string | undefined, input: SendBody) {
     .from(conversations)
     .where(and(eq(conversations.userId, session.userId), eq(conversations.peerNumberHash, hash)))
     .limit(1);
-  const { user, sim, device, usesLineCap } = await chooseLine(
-    session.userId,
-    new Map(),
-    existingChat[0]?.simId,
-  );
+  const { user, sim, device } = await chooseLine(session.userId, new Map(), existingChat[0]?.simId);
   const pending = await translationPending(user);
   const prepared = await composeText(session.userId, input, { sign: !pending });
   if (await optedOut(hash, user.id)) reject(422, "opted_out");
@@ -513,10 +509,6 @@ export async function sendMessage(token: string | undefined, input: SendBody) {
   if (!window.open && policy.overLimitAction === "reject") reject(422, "outside_window");
   const counts = await readCaps("u", user.id);
   const limits = limitsOf(policy);
-  if (usesLineCap) {
-    limits.perDay = 1_000_000;
-    limits.segmentsPerDay = 1_000_000;
-  }
   if (overLimit(counts, limits, prepared.counted.segments) && policy.overLimitAction === "reject") {
     reject(422, "limit_reached");
   }
@@ -1047,17 +1039,6 @@ export async function processSend(
   const limits = message.isRetest
     ? { perMinute: 1_000_000, perHour: 1_000_000, perDay: 1_000_000, segmentsPerDay: 1_000_000 }
     : limitsOf(policy);
-  if (!message.isRetest) {
-    const owned = await db
-      .select({ dailyCap: userLines.dailyCap })
-      .from(userLines)
-      .where(eq(userLines.simId, sim.id))
-      .limit(1);
-    if (owned[0] !== undefined) {
-      limits.perDay = 1_000_000;
-      limits.segmentsPerDay = 1_000_000;
-    }
-  }
   let decision = evaluateGate({
     now,
     killSwitch: await killSwitchOn(db),
